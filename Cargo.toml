@@ -1,0 +1,92 @@
+[package]
+name = "cesar"
+version = "0.1.0"
+edition = "2021"
+description = "Consorcio Expense & Service Administration Runtime"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/cesar-consorcio/cesar"
+
+[dependencies]
+# Web framework
+axum = { version = "0.8", features = ["macros", "multipart"] }
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "request-id", "timeout", "limit"] }
+hyper = { version = "1", features = ["server"] }
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "rust_decimal", "migrate"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = { version = "0.8", features = ["uuid", "chrono", "rust_decimal"] }
+serde_with = "3"
+
+# IDs
+uuid = { version = "1", features = ["v7", "serde"] }
+
+# Money & math
+rust_decimal = { version = "1", features = ["serde", "std"] }
+rust_decimal_macros = "1"
+
+# Date/time
+chrono = { version = "0.4", features = ["serde"] }
+
+# Error handling
+thiserror = "2"
+anyhow = "1"
+
+# Auth
+jsonwebtoken = "9"
+argon2 = "0.5"
+
+# Cache & messaging
+redis = { version = "0.28", features = ["tokio-comp", "connection-manager"] }
+async-nats = "0.39"
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-opentelemetry = "0.29"
+opentelemetry = "0.28"
+opentelemetry_sdk = { version = "0.28", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.28", features = ["tonic"] }
+opentelemetry-semantic-conventions = "0.28"
+
+# Config
+dotenvy = "0.15"
+config = "0.15"
+clap = { version = "4", features = ["derive", "env"] }
+
+# PDF generation (for liquidación documents)
+printpdf = "0.8"
+genpdf = "0.2"
+
+# QR code (for liquidación CABA DI-1146/24)
+qrcode-generator = "4"
+
+# Miscellaneous
+url = "2"
+regex = "1"
+sha2 = "0.10"
+hex = "0.4"
+rand = "0.8"
+
+[dev-dependencies]
+# Testing
+rstest = "0.24"
+proptest = "1"
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+testcontainers = "0.23"
+testcontainers-modules = { version = "0.11", features = ["postgres", "redis"] }
+tower = { version = "0.5", features = ["util"] }  # for ServiceExt in tests
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
