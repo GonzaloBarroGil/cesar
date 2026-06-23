@@ -1,0 +1,653 @@
+openapi: "3.1.0"
+info:
+  title: CESAR Payments API
+  version: "0.1.0"
+  description: |
+    Payment management module. Handles payment registration, reversal,
+    balance queries, and payment history. Payments are append-only with
+    SHA-256 hashing for auditability.
+
+servers:
+  - url: /api/v1
+    description: API v1 base
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Payments
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /payments:
+    post:
+      summary: Create a payment
+      description: |
+        Registers a new ACTIVE payment and auto-generates a linked Recibo B/C.
+        Payment amount must be greater than 0.00 and payment date must not be
+        in the future. For CASH payments without a voucher, a `[NO_VOUCHER]`
+        warning is appended to the notes.
+      operationId: createPayment
+      tags:
+        - Payments
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Idempotency key to prevent duplicate submissions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+      responses:
+        "201":
+          description: Payment created with auto-generated Recibo B/C.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+    get:
+      summary: List payments
+      description: |
+        Returns payments filtered by optional query parameters. Supports
+        filtering by unit, period, method, status, and pagination via
+        `limit`/`offset`.
+      operationId: listPayments
+      tags:
+        - Payments
+      parameters:
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID (required for multi-tenant isolation).
+        - name: unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by unit functional ID (e.g., "UF-1A").
+        - name: period_code
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/YYYYMM"
+        - name: method
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PaymentMethod"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+        - name: include_tombstones
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+          description: Max records to return.
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+          description: Records to skip (pagination).
+      responses:
+        "200":
+          description: List of payments.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /payments/{id}:
+    get:
+      summary: Get a payment
+      description: Retrieve a single payment by ID.
+      operationId: getPayment
+      tags:
+        - Payments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Payment ID.
+      responses:
+        "200":
+          description: Payment details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /payments/{id}/reverse:
+    post:
+      summary: Reverse a payment
+      description: |
+        Creates a new REVERSED payment entry compensating the original. The
+        original payment stays ACTIVE (append-only). The reversal copies the
+        original's amount, unit, period, and method but does not carry over
+        the recibo or voucher.
+      operationId: reversePayment
+      tags:
+        - Payments
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Original payment ID to reverse.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReversePaymentRequest"
+      responses:
+        "201":
+          description: Reversal payment created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Unit-specific queries
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /payments/unit/{unit_id}/balance:
+    get:
+      summary: Get unit balance
+      description: |
+        Returns the financial balance summary for a unit across all periods:
+        total debt, total paid, outstanding, and overpayment.
+      operationId: getUnitBalance
+      tags:
+        - Payments
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unit functional ID (e.g., "UF-1A").
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+      responses:
+        "200":
+          description: Unit balance summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnitBalanceResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /payments/unit/{unit_id}/history:
+    get:
+      summary: Get unit payment history
+      description: |
+        Returns all payments for a unit ordered by payment date descending.
+        Includes both ACTIVE and REVERSED entries with reversal metadata.
+      operationId: getUnitPaymentHistory
+      tags:
+        - Payments
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unit functional ID (e.g., "UF-1A").
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+      responses:
+        "200":
+          description: Payment history entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentHistoryEntry"
+        "401":
+          $ref: "#/components/responses/401"
+        "500":
+          $ref: "#/components/responses/500"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Components
+# ═══════════════════════════════════════════════════════════════════════════════
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT obtained via `/api/v1/auth/login`. Token payload includes:
+        - `sub`: user UUID
+        - `role`: `ADMIN` or `ACCOUNTANT`
+        - `consorcio_id`: optional consorcio UUID
+
+  schemas:
+
+    # ── Reusable primitives ──────────────────────────────────────────────────
+
+    UUID:
+      type: string
+      format: uuid
+      description: UUID v4 or v7 identifier.
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          description: Decimal amount with up to 2 decimal places. Sign indicates direction in balance contexts.
+          pattern: "^-?[0-9]+(\\.[0-9]{1,2})?$"
+          example: "10000.00"
+        currency:
+          type: string
+          default: "ARS"
+          example: "ARS"
+
+    YYYYMM:
+      type: string
+      pattern: "^[0-9]{6}$"
+      minLength: 6
+      maxLength: 6
+      description: Period code in YYYYMM format (e.g., "202601").
+      example: "202601"
+
+    Hash:
+      type: string
+      minLength: 64
+      maxLength: 64
+      pattern: "^[a-fA-F0-9]{64}$"
+      description: SHA-256 hex digest.
+
+    Date:
+      type: string
+      format: date
+      description: ISO 8601 date (e.g., "2026-06-15").
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339 timestamp.
+
+    # ── Enum schemas ─────────────────────────────────────────────────────────
+
+    PaymentMethod:
+      type: string
+      enum: [CASH, TRANSFER, DEPOSIT, MERCADOPAGO, OTHER]
+      description: |
+        Payment method:
+        - `CASH` — Cash (may or may not have a physical voucher).
+        - `TRANSFER` — Bank / electronic transfer.
+        - `DEPOSIT` — Bank deposit.
+        - `MERCADOPAGO` — MercadoPago (Phase 2 integration).
+        - `OTHER` — Any other method not listed.
+
+    PaymentStatus:
+      type: string
+      enum: [ACTIVE, REVERSED]
+      description: |
+        Lifecycle status. ACTIVE payments are valid and applied to debt.
+        REVERSED payments are compensating entries (original stays ACTIVE).
+
+    # ── Request schemas ──────────────────────────────────────────────────────
+
+    CreatePaymentRequest:
+      type: object
+      required:
+        - consorcio_id
+        - unit_id
+        - period_code
+        - payment_date
+        - amount
+        - method
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+          description: UUID of the UnidadFuncional making the payment.
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+        payment_date:
+          $ref: "#/components/schemas/Date"
+          description: Date the payment was made (must not be in the future).
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Must be greater than 0.00 (I1).
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        has_voucher:
+          type: boolean
+          default: false
+          description: Whether a physical/electronic voucher was provided.
+        voucher_ref:
+          type: string
+          maxLength: 100
+          description: Voucher reference number or identifier.
+          example: "COMP-001"
+        notes:
+          type: string
+          maxLength: 2000
+          description: Free-text notes.
+
+    ReversePaymentRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: |
+            Reason for reversing the payment. Stored in the reversal's notes
+            as "Reversal of {original_id}: {reason}".
+          example: "Error en monto"
+
+    # ── Response schemas ─────────────────────────────────────────────────────
+
+    PaymentResponse:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - unit_id
+        - period_code
+        - payment_date
+        - amount
+        - method
+        - has_voucher
+        - status
+        - hash
+        - version
+        - created_at
+        - created_by
+        - tombstone
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          type: string
+          description: YYYYMM period code.
+        payment_date:
+          $ref: "#/components/schemas/Date"
+        amount:
+          $ref: "#/components/schemas/Money"
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        has_voucher:
+          type: boolean
+        voucher_ref:
+          type: string
+          description: Voucher reference, if provided.
+        recibo_id:
+          $ref: "#/components/schemas/UUID"
+          description: Auto-generated Recibo B/C linked to this payment.
+        notes:
+          type: string
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        reversed_from:
+          $ref: "#/components/schemas/UUID"
+          description: If this is a reversal, the ID of the original payment.
+        hash:
+          $ref: "#/components/schemas/Hash"
+          description: SHA-256 hash of core immutable fields.
+        version:
+          type: integer
+          minimum: 1
+          description: Monotonic version counter.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by:
+          $ref: "#/components/schemas/UUID"
+        tombstone:
+          type: boolean
+
+    UnitBalanceResponse:
+      type: object
+      required: [total_debt, total_paid, outstanding, overpayment]
+      properties:
+        total_debt:
+          $ref: "#/components/schemas/Money"
+          description: Total debt across all periods for this unit.
+        total_paid:
+          $ref: "#/components/schemas/Money"
+          description: Sum of all ACTIVE payments made by this unit.
+        outstanding:
+          $ref: "#/components/schemas/Money"
+          description: total_debt - total_paid (negative means overpayment).
+        overpayment:
+          $ref: "#/components/schemas/Money"
+          description: Absolute overpayment amount when outstanding is negative, otherwise zero.
+
+    PaymentHistoryEntry:
+      type: object
+      required:
+        - payment_id
+        - period_code
+        - amount
+        - method
+        - payment_date
+        - status
+        - no_voucher_warning
+      properties:
+        payment_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          type: string
+          description: YYYYMM period the payment was applied to.
+        amount:
+          $ref: "#/components/schemas/Money"
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        payment_date:
+          $ref: "#/components/schemas/Date"
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        reversed_from:
+          $ref: "#/components/schemas/UUID"
+          description: If a reversal, points to the original payment.
+        reversal_reason:
+          type: string
+          description: Reason for reversal (only for REVERSED entries).
+        no_voucher_warning:
+          type: boolean
+          description: True when a CASH payment has no voucher (I4).
+
+    # ── Error response ───────────────────────────────────────────────────────
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code.
+            message:
+              type: string
+              description: Human-readable error description.
+            details:
+              type: array
+              items:
+                type: string
+              description: Optional array of detail strings.
+
+  responses:
+    "400":
+      description: Bad request (malformed payload).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Invalid request body"
+
+    "401":
+      description: Unauthorized (missing or invalid JWT).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "UNAUTHORIZED"
+              message: "Authentication required"
+
+    "403":
+      description: Forbidden (insufficient role, ADMIN required).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "FORBIDDEN"
+              message: "Insufficient permissions"
+
+    "404":
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "NOT_FOUND"
+              message: "Payment not found"
+
+    "409":
+      description: Conflict (already reversed, period archived).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "CONFLICT"
+              message: "Payment is already in REVERSED status"
+
+    "422":
+      description: Unprocessable entity (validation or business rule).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Payment amount must be greater than 0.00"
+
+    "500":
+      description: Internal server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "INTERNAL_ERROR"
+              message: "An unexpected error occurred"

@@ -1,0 +1,1609 @@
+openapi: "3.1.0"
+info:
+  title: CESAR Invoices API
+  description: |
+    ARCA-compliant electronic invoicing for consorcios.
+    Facturas A/B/C, Notas de Crédito/Débito, and Recibos.
+    Implements RG 4290/2018, RG 4291, and RG 5614/2024.
+  version: "0.4.0"
+  contact:
+    name: CESAR Team
+
+servers:
+  - url: /api/v1
+    description: API v1 base
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Facturas
+    description: Electronic invoices (Factura A, B, C)
+  - name: Notas de Crédito
+    description: Credit notes against invoices
+  - name: Notas de Débito
+    description: Debit notes against invoices
+  - name: Recibos
+    description: Payment receipts
+
+paths:
+  # ═══════════════════════════════════════════════════════════════════════════
+  # FACTURAS
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /invoices/factura-a:
+    post:
+      tags: [Facturas]
+      summary: Create Factura A
+      description: |
+        Creates an ARCA-compliant Factura A (RI → RI).
+        Requires Admin or Accountant role.
+        CAE must be valid, non-empty alphanumeric (min 10 chars), and not expired.
+        Receptor CUIT is mandatory. Receptor IVA condition must be RI.
+        IVA is fully discriminated by rate.
+      operationId: createFacturaA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFacturaARequest"
+      responses:
+        "201":
+          description: Factura A created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /invoices/factura-b:
+    post:
+      tags: [Facturas]
+      summary: Create Factura B
+      description: |
+        Creates an ARCA-compliant Factura B (RI → CF/Exento/Mono).
+        Requires Admin or Accountant role.
+        Receptor CUIT optional unless importe_total >= $5,000 (RG 1415 AX II).
+        IVA is NOT discriminated — embedded in price.
+      operationId: createFacturaB
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFacturaBRequest"
+      responses:
+        "201":
+          description: Factura B created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /invoices/factura-c:
+    post:
+      tags: [Facturas]
+      summary: Create Factura C
+      description: |
+        Creates an ARCA-compliant Factura C (Any → CF/Exento).
+        Requires Admin or Accountant role.
+        IVA is NOT discriminated.
+      operationId: createFacturaC
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFacturaCRequest"
+      responses:
+        "201":
+          description: Factura C created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /invoices/{id}:
+    get:
+      tags: [Facturas]
+      summary: Get invoice by ID
+      description: Retrieve a single invoice (Factura A/B/C) by its UUID.
+      operationId: getInvoice
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Invoice UUID
+      responses:
+        "200":
+          description: Invoice found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /invoices/cae/{cae}:
+    get:
+      tags: [Facturas]
+      summary: Get invoice by CAE
+      description: Retrieve an invoice by its CAE (Código de Autorización Electrónico).
+      operationId: getInvoiceByCae
+      parameters:
+        - name: cae
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 10
+            pattern: "^[A-Za-z0-9]+$"
+          description: |
+            Alphanumeric CAE code (min 10 chars).
+            Issued by ARCA per RG 4291 Art. 12.
+      responses:
+        "200":
+          description: Invoice found by CAE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /invoices/{id}/anular:
+    put:
+      tags: [Facturas]
+      summary: Annul invoice
+      description: |
+        Transitions the invoice status from ACTIVA to ANULADA.
+        Requires Admin role. This is an immutable state change per P3 audit rules.
+        An anulada invoice cannot be modified or tombstoned.
+      operationId: anularInvoice
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Invoice UUID to annul
+      responses:
+        "200":
+          description: Invoice annulled successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # NOTAS DE CRÉDITO
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /invoices/{id}/nota-credito:
+    post:
+      tags: [Notas de Crédito]
+      summary: Create Nota de Crédito
+      description: |
+        Creates a credit note (NC) referencing an existing active invoice.
+        Requires Admin or Accountant role.
+        The NC amount cannot exceed the remaining amount of the original invoice.
+        The `comprobante_asociado` fields (type, punto_venta, numero) are
+        automatically extracted from the referenced invoice.
+      operationId: createNotaCredito
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Original invoice UUID this NC resolves against
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateNotaCreditoRequest"
+      responses:
+        "201":
+          description: Nota de Crédito created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotaCreditoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /invoices/nota-credito/{id}/anular:
+    put:
+      tags: [Notas de Crédito]
+      summary: Annul Nota de Crédito
+      description: |
+        Transitions a Nota de Crédito to ANULADA status.
+        Requires Admin role.
+      operationId: anularNotaCredito
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Nota de Crédito UUID to annul
+      responses:
+        "200":
+          description: Nota de Crédito annulled successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotaCreditoResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # NOTAS DE DÉBITO
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /invoices/{id}/nota-debito:
+    post:
+      tags: [Notas de Débito]
+      summary: Create Nota de Débito
+      description: |
+        Creates a debit note (ND) referencing an existing active invoice.
+        Requires Admin or Accountant role.
+        Unlike NC, ND is NOT constrained by the original invoice amount.
+      operationId: createNotaDebito
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Original invoice UUID this ND augments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateNotaDebitoRequest"
+      responses:
+        "201":
+          description: Nota de Débito created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotaDebitoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /invoices/nota-debito/{id}/anular:
+    put:
+      tags: [Notas de Débito]
+      summary: Annul Nota de Débito
+      description: |
+        Transitions a Nota de Débito to ANULADA status.
+        Requires Admin role.
+      operationId: anularNotaDebito
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Nota de Débito UUID to annul
+      responses:
+        "200":
+          description: Nota de Débito annulled successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotaDebitoResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # RECIBOS
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /recibos:
+    post:
+      tags: [Recibos]
+      summary: Create Recibo
+      description: |
+        Creates a payment receipt (Recibo B or C).
+        Requires Admin or Accountant role.
+        Must reference at least one of: an invoice or a liquidación.
+        `importe_pagado` must be positive. `medio_pago` is required.
+      operationId: createRecibo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReciboRequest"
+      responses:
+        "201":
+          description: Recibo created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReciboResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /recibos/{id}:
+    get:
+      tags: [Recibos]
+      summary: Get Recibo by ID
+      description: Retrieve a single Recibo by its UUID.
+      operationId: getRecibo
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Recibo UUID
+      responses:
+        "200":
+          description: Recibo found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReciboResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /recibos/{id}/anular:
+    put:
+      tags: [Recibos]
+      summary: Annul Recibo
+      description: |
+        Transitions a Recibo status from ACTIVO to ANULADO.
+        Requires Admin role.
+      operationId: anularRecibo
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Recibo UUID to annul
+      responses:
+        "200":
+          description: Recibo annulled successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReciboResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT Bearer token obtained via `/api/v1/auth/login`.
+        The token encodes user role (Admin, Accountant) and optional consorcio_id.
+
+  schemas:
+    # ── Primitives ──────────────────────────────────────────────────────────
+
+    UUID:
+      type: string
+      format: uuid
+      description: Universally unique identifier (UUID v7).
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: number
+          format: decimal
+          description: Monetary amount precise to 2 decimal places.
+          example: 1500.75
+        currency:
+          type: string
+          default: "ARS"
+          description: ISO 4217 currency code (always ARS).
+          example: "ARS"
+
+    CUIT:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: string
+          pattern: "^[0-9]{11}$"
+          description: 11-digit CUIT with valid checksum.
+          example: "30712345670"
+      description: Clave Única de Identificación Tributaria.
+
+    YYYYMM:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: Fiscal period in YYYYMM format (e.g. 202606).
+          example: "202606"
+
+    Percentage:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: number
+          format: decimal
+          minimum: 0.00
+          maximum: 100.00
+          description: Percentage value between 0.00 and 100.00.
+          example: 25.50
+
+    # ── Shared request types ────────────────────────────────────────────────
+
+    InvoiceLineRequest:
+      type: object
+      required:
+        - orden
+        - descripcion
+        - cantidad
+        - unidad_medida
+        - precio_unitario
+        - alicuota_iva
+      properties:
+        orden:
+          type: integer
+          minimum: 0
+          description: Display order of the line item.
+          example: 1
+        descripcion:
+          type: string
+          minLength: 1
+          description: Description of the item/service.
+          example: "Expensas comunes junio 2026"
+        cantidad:
+          type: number
+          format: decimal
+          minimum: 0
+          description: Quantity (non-negative).
+          example: 1.0
+        unidad_medida:
+          type: string
+          description: Unit of measure (e.g. "unidades", "horas").
+          example: "unidades"
+        precio_unitario:
+          $ref: "#/components/schemas/Money"
+          description: Unit price (non-negative).
+        alicuota_iva:
+          $ref: "#/components/schemas/IvaRate"
+          description: IVA rate applied to this line.
+
+    TaxLineRequest:
+      type: object
+      required:
+        - concepto
+        - importe
+      properties:
+        concepto:
+          type: string
+          minLength: 1
+          description: Tax concept name (e.g. "IIBB", "Tasa Municipal").
+          example: "IIBB"
+        importe:
+          $ref: "#/components/schemas/Money"
+          description: Tax amount (non-negative).
+
+    # ── Enums ───────────────────────────────────────────────────────────────
+
+    InvoiceType:
+      type: string
+      enum: ["001", "006", "011", "051"]
+      description: |
+        ARCA invoice type code (RG 4290/2018):
+        - `001` — Factura A (RI → RI)
+        - `006` — Factura B (RI → CF/Exento/Mono)
+        - `011` — Factura C (Any → CF/Exento)
+        - `051` — Factura A con leyenda
+
+    IvaRate:
+      type: string
+      enum: ["Veintiuno", "DiezComaCinco", "Veintisiete", "Cero", "Exento"]
+      description: |
+        ARCA IVA rate:
+        - `Veintiuno` — 21% general
+        - `DiezComaCinco` — 10.5% reduced
+        - `Veintisiete` — 27% services/utilities
+        - `Cero` — 0% (gravado a tasa cero)
+        - `Exento` — exempt
+
+    IvaCondition:
+      type: string
+      enum: ["RI", "EXENTO", "MONOTRIBUTISTA", "CF"]
+      description: |
+        ARCA IVA condition:
+        - `RI` — Responsable Inscripto
+        - `EXENTO` — Exento
+        - `MONOTRIBUTISTA` — Monotributista
+        - `CF` — Consumidor Final
+
+    ReceiptType:
+      type: string
+      enum: ["009", "015"]
+      description: |
+        ARCA receipt type code:
+        - `009` — Recibo B (RI/Mono/Exento)
+        - `015` — Recibo C (CF/Exento)
+
+    InvoiceStatus:
+      type: string
+      enum: ["Activa", "Anulada"]
+      description: Invoice lifecycle status. Anulada is immutable terminal state.
+
+    ReciboStatus:
+      type: string
+      enum: ["Activo", "Anulado"]
+      description: Recibo lifecycle status.
+
+    AdjustmentReason:
+      type: string
+      enum:
+        - Return
+        - Discount
+        - Cancellation
+        - Error
+        - PostBillingDiscount
+        - AdditionalCharge
+        - PriceAdjustment
+        - Interest
+        - Other
+      description: |
+        Reason for the adjustment:
+        - For **Nota de Crédito**: Return, Discount, Cancellation, Error, PostBillingDiscount
+        - For **Nota de Débito**: AdditionalCharge, PriceAdjustment, Interest, Other
+
+    # ── InvoiceLine (response) ──────────────────────────────────────────────
+
+    InvoiceLine:
+      type: object
+      required:
+        - id
+        - invoice_id
+        - orden
+        - descripcion
+        - cantidad
+        - unidad_medida
+        - precio_unitario
+        - subtotal
+        - alicuota_iva
+        - importe_iva
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        invoice_id:
+          $ref: "#/components/schemas/UUID"
+        orden:
+          type: integer
+          minimum: 0
+        descripcion:
+          type: string
+        cantidad:
+          type: number
+          format: decimal
+        unidad_medida:
+          type: string
+        precio_unitario:
+          $ref: "#/components/schemas/Money"
+        subtotal:
+          $ref: "#/components/schemas/Money"
+          description: Computed as cantidad × precio_unitario.
+        alicuota_iva:
+          $ref: "#/components/schemas/IvaRate"
+        importe_iva:
+          $ref: "#/components/schemas/Money"
+          description: Computed as subtotal × IVA rate.
+
+    # ── TaxLine (response) ───────────────────────────────────────────────────
+
+    TaxLine:
+      type: object
+      required:
+        - concepto
+        - importe
+      properties:
+        concepto:
+          type: string
+          description: Tax concept name (e.g. "IIBB", "Tasa Municipal").
+        importe:
+          $ref: "#/components/schemas/Money"
+
+    # ── Invoice (response) ──────────────────────────────────────────────────
+
+    Invoice:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - tipo_comprobante
+        - punto_venta
+        - numero_comprobante
+        - cae
+        - cae_vencimiento
+        - fecha_emision
+        - emisor_cuit
+        - emisor_razon_social
+        - emisor_domicilio
+        - emisor_condicion_iva
+        - emisor_inicio_actividades
+        - receptor_condicion_iva
+        - items
+        - neto_gravado_21
+        - iva_21
+        - neto_gravado_105
+        - iva_105
+        - neto_gravado_27
+        - iva_27
+        - neto_exento
+        - neto_no_gravado
+        - otros_impuestos
+        - importe_total
+        - iva_contenido
+        - qr_code
+        - adicionales_rg
+        - status
+        - hash
+        - version
+        - created_at
+        - created_by
+        - tombstone
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        tipo_comprobante:
+          $ref: "#/components/schemas/InvoiceType"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: ARCA point-of-sale number.
+        numero_comprobante:
+          type: integer
+          minimum: 1
+          description: Sequential comprobante number within the punto_venta.
+        cae:
+          type: string
+          minLength: 10
+          description: Código de Autorización Electrónico (alphanumeric).
+        cae_vencimiento:
+          type: string
+          format: date
+          description: CAE expiration date.
+        fecha_emision:
+          type: string
+          format: date
+          description: Invoice issuance date.
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+          description: Invoice due date (optional).
+        emisor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          description: Emisor CUIT.
+        emisor_razon_social:
+          type: string
+        emisor_domicilio:
+          type: string
+        emisor_condicion_iva:
+          $ref: "#/components/schemas/IvaCondition"
+        emisor_iibb:
+          type: string
+          nullable: true
+          description: Ingresos Brutos number (optional).
+        emisor_inicio_actividades:
+          type: string
+          format: date
+        receptor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          nullable: true
+          description: Receptor CUIT (required for Factura A, optional for B/C).
+        receptor_razon_social:
+          type: string
+          nullable: true
+        receptor_domicilio:
+          type: string
+          nullable: true
+        receptor_condicion_iva:
+          $ref: "#/components/schemas/IvaCondition"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvoiceLine"
+        neto_gravado_21:
+          $ref: "#/components/schemas/Money"
+          description: Neto gravado at 21% (only in Factura A).
+        iva_21:
+          $ref: "#/components/schemas/Money"
+          description: IVA at 21%.
+        neto_gravado_105:
+          $ref: "#/components/schemas/Money"
+          description: Neto gravado at 10.5%.
+        iva_105:
+          $ref: "#/components/schemas/Money"
+          description: IVA at 10.5%.
+        neto_gravado_27:
+          $ref: "#/components/schemas/Money"
+          description: Neto gravado at 27%.
+        iva_27:
+          $ref: "#/components/schemas/Money"
+          description: IVA at 27%.
+        neto_exento:
+          $ref: "#/components/schemas/Money"
+          description: Exempt net amount.
+        neto_no_gravado:
+          $ref: "#/components/schemas/Money"
+          description: Non-taxed net amount.
+        otros_impuestos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxLine"
+          description: Other taxes (e.g. IIBB, municipal).
+        importe_total:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Total invoice amount. Computed as sum of all IVA netos,
+            IVA amounts, exempt/non-gravado amounts, and otros_impuestos.
+        iva_contenido:
+          $ref: "#/components/schemas/Money"
+          description: |
+            IVA Contenido per RG 5614/2024 — always computed,
+            equals sum of all iva_* fields.
+        qr_code:
+          type: string
+          description: ARCA QR code data.
+        adicionales_rg:
+          type: object
+          additionalProperties:
+            type: string
+          description: Additional ARCA data as key-value pairs.
+        leyenda:
+          type: string
+          nullable: true
+          description: Optional legend text.
+        status:
+          $ref: "#/components/schemas/InvoiceStatus"
+        hash:
+          type: string
+          description: SHA-256 hash for immutable audit trail (P3).
+        version:
+          type: integer
+          minimum: 1
+          description: Version number incremented on each mutation.
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          $ref: "#/components/schemas/UUID"
+        tombstone:
+          type: boolean
+          description: Soft-delete marker.
+
+    # ── NotaCredito (response) ──────────────────────────────────────────────
+
+    NotaCredito:
+      type: object
+      required:
+        - invoice
+        - comprobante_asociado_tipo
+        - comprobante_asociado_punto_venta
+        - comprobante_asociado_numero
+        - motivo
+      properties:
+        invoice:
+          $ref: "#/components/schemas/Invoice"
+          description: The underlying invoice data for this NC.
+        comprobante_asociado_tipo:
+          $ref: "#/components/schemas/InvoiceType"
+          description: Invoice type of the referenced comprobante.
+        comprobante_asociado_punto_venta:
+          type: integer
+          description: Punto de venta of the referenced comprobante.
+        comprobante_asociado_numero:
+          type: integer
+          description: Comprobante number of the referenced invoice.
+        motivo:
+          $ref: "#/components/schemas/AdjustmentReason"
+          description: |
+            Reason for the credit note.
+            Must be one of: Return, Discount, Cancellation, Error, PostBillingDiscount.
+
+    # ── NotaDebito (response) ───────────────────────────────────────────────
+
+    NotaDebito:
+      type: object
+      required:
+        - invoice
+        - comprobante_asociado_tipo
+        - comprobante_asociado_punto_venta
+        - comprobante_asociado_numero
+        - motivo
+      properties:
+        invoice:
+          $ref: "#/components/schemas/Invoice"
+          description: The underlying invoice data for this ND.
+        comprobante_asociado_tipo:
+          $ref: "#/components/schemas/InvoiceType"
+        comprobante_asociado_punto_venta:
+          type: integer
+        comprobante_asociado_numero:
+          type: integer
+        motivo:
+          $ref: "#/components/schemas/AdjustmentReason"
+          description: |
+            Reason for the debit note.
+            Must be one of: AdditionalCharge, PriceAdjustment, Interest, Other.
+
+    # ── Recibo (response) ───────────────────────────────────────────────────
+
+    Recibo:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - tipo_comprobante
+        - punto_venta
+        - numero_comprobante
+        - fecha_emision
+        - fecha_pago
+        - importe_pagado
+        - medio_pago
+        - status
+        - hash
+        - version
+        - created_at
+        - tombstone
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        tipo_comprobante:
+          $ref: "#/components/schemas/ReceiptType"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        numero_comprobante:
+          type: integer
+          minimum: 1
+        fecha_emision:
+          type: string
+          format: date
+        fecha_pago:
+          type: string
+          format: date
+          description: Date the payment was received.
+        importe_pagado:
+          $ref: "#/components/schemas/Money"
+          description: Amount paid (must be positive).
+        medio_pago:
+          type: string
+          minLength: 1
+          description: Payment method (e.g. "Transferencia", "Efectivo").
+        factura_asociada_id:
+          $ref: "#/components/schemas/UUID"
+          nullable: true
+          description: Associated invoice UUID.
+        liquidacion_ref:
+          $ref: "#/components/schemas/UUID"
+          nullable: true
+          description: Associated liquidación UUID.
+        status:
+          $ref: "#/components/schemas/ReciboStatus"
+        hash:
+          type: string
+          description: SHA-256 hash (P3 immutable audit).
+        version:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+        tombstone:
+          type: boolean
+
+    # ── Request bodies ──────────────────────────────────────────────────────
+
+    CreateFacturaARequest:
+      type: object
+      required:
+        - consorcio_id
+        - punto_venta
+        - cae
+        - cae_vencimiento
+        - fecha_emision
+        - emisor_cuit
+        - emisor_razon_social
+        - emisor_domicilio
+        - emisor_inicio_actividades
+        - receptor_cuit
+        - receptor_razon_social
+        - receptor_domicilio
+        - items
+        - otros_impuestos
+        - adicionales_rg
+        - qr_code
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: ARCA point-of-sale number.
+        cae:
+          type: string
+          minLength: 10
+          pattern: "^[A-Za-z0-9]+$"
+          description: Código de Autorización Electrónico (alphanumeric, min 10 chars).
+        cae_vencimiento:
+          type: string
+          format: date
+          description: CAE expiration date. Must be >= fecha_emision.
+        fecha_emision:
+          type: string
+          format: date
+          description: Invoice emission date.
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+          description: Optional invoice due date.
+        emisor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          description: Emisor CUIT (11 digits, valid checksum).
+        emisor_razon_social:
+          type: string
+          minLength: 1
+          description: Emisor legal name.
+        emisor_domicilio:
+          type: string
+          minLength: 1
+          description: Emisor fiscal address.
+        emisor_iibb:
+          type: string
+          nullable: true
+          description: Ingresos Brutos number (optional).
+        emisor_inicio_actividades:
+          type: string
+          format: date
+          description: Emisor start-of-activities date.
+        receptor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          description: Receptor CUIT (mandatory for Factura A, always RI).
+        receptor_razon_social:
+          type: string
+          minLength: 1
+          description: Receptor legal name.
+        receptor_domicilio:
+          type: string
+          minLength: 1
+          description: Receptor fiscal address.
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/InvoiceLineRequest"
+          description: Invoice line items (at least one).
+        otros_impuestos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxLineRequest"
+          description: Other taxes (may be empty).
+        adicionales_rg:
+          type: object
+          additionalProperties:
+            type: string
+          description: Additional ARCA data as key-value pairs.
+          example: { "rg": "4290" }
+        leyenda:
+          type: string
+          nullable: true
+          description: Optional legend text.
+        qr_code:
+          type: string
+          description: ARCA QR code data (base64-encoded or URL).
+
+    CreateFacturaBRequest:
+      type: object
+      required:
+        - consorcio_id
+        - punto_venta
+        - cae
+        - cae_vencimiento
+        - fecha_emision
+        - emisor_cuit
+        - emisor_razon_social
+        - emisor_domicilio
+        - emisor_inicio_actividades
+        - receptor_condicion_iva
+        - items
+        - otros_impuestos
+        - adicionales_rg
+        - qr_code
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        cae:
+          type: string
+          minLength: 10
+          pattern: "^[A-Za-z0-9]+$"
+        cae_vencimiento:
+          type: string
+          format: date
+        fecha_emision:
+          type: string
+          format: date
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+        emisor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+        emisor_razon_social:
+          type: string
+          minLength: 1
+        emisor_domicilio:
+          type: string
+          minLength: 1
+        emisor_iibb:
+          type: string
+          nullable: true
+        emisor_inicio_actividades:
+          type: string
+          format: date
+        receptor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          nullable: true
+          description: |
+            Receptor CUIT. Optional but required if importe_total >= $5,000
+            (RG 1415 AX II).
+        receptor_razon_social:
+          type: string
+          nullable: true
+        receptor_domicilio:
+          type: string
+          nullable: true
+        receptor_condicion_iva:
+          $ref: "#/components/schemas/IvaCondition"
+          description: Must be CF, EXENTO, or MONOTRIBUTISTA (not RI).
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/InvoiceLineRequest"
+        otros_impuestos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxLineRequest"
+        adicionales_rg:
+          type: object
+          additionalProperties:
+            type: string
+        leyenda:
+          type: string
+          nullable: true
+        qr_code:
+          type: string
+
+    CreateFacturaCRequest:
+      type: object
+      required:
+        - consorcio_id
+        - punto_venta
+        - cae
+        - cae_vencimiento
+        - fecha_emision
+        - emisor_cuit
+        - emisor_razon_social
+        - emisor_domicilio
+        - emisor_condicion_iva
+        - emisor_inicio_actividades
+        - items
+        - otros_impuestos
+        - adicionales_rg
+        - qr_code
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        cae:
+          type: string
+          minLength: 10
+          pattern: "^[A-Za-z0-9]+$"
+        cae_vencimiento:
+          type: string
+          format: date
+        fecha_emision:
+          type: string
+          format: date
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+        emisor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+        emisor_razon_social:
+          type: string
+          minLength: 1
+        emisor_domicilio:
+          type: string
+          minLength: 1
+        emisor_condicion_iva:
+          $ref: "#/components/schemas/IvaCondition"
+          description: Emisor IVA condition (for Factura C, any condition).
+        emisor_iibb:
+          type: string
+          nullable: true
+        emisor_inicio_actividades:
+          type: string
+          format: date
+        receptor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          nullable: true
+          description: |
+            Receptor CUIT. Optional but required if importe_total >= $5,000.
+        receptor_razon_social:
+          type: string
+          nullable: true
+        receptor_domicilio:
+          type: string
+          nullable: true
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/InvoiceLineRequest"
+        otros_impuestos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxLineRequest"
+        adicionales_rg:
+          type: object
+          additionalProperties:
+            type: string
+        leyenda:
+          type: string
+          nullable: true
+        qr_code:
+          type: string
+
+    CreateNotaCreditoRequest:
+      type: object
+      required:
+        - consorcio_id
+        - punto_venta
+        - cae
+        - cae_vencimiento
+        - fecha_emision
+        - emisor_cuit
+        - emisor_razon_social
+        - emisor_domicilio
+        - emisor_inicio_actividades
+        - receptor_condicion_iva
+        - items
+        - otros_impuestos
+        - adicionales_rg
+        - qr_code
+        - motivo
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: Must match the original invoice's punto_venta.
+        cae:
+          type: string
+          minLength: 10
+          pattern: "^[A-Za-z0-9]+$"
+        cae_vencimiento:
+          type: string
+          format: date
+        fecha_emision:
+          type: string
+          format: date
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+        emisor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+        emisor_razon_social:
+          type: string
+          minLength: 1
+        emisor_domicilio:
+          type: string
+          minLength: 1
+        emisor_iibb:
+          type: string
+          nullable: true
+        emisor_inicio_actividades:
+          type: string
+          format: date
+        receptor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          nullable: true
+        receptor_razon_social:
+          type: string
+          nullable: true
+        receptor_domicilio:
+          type: string
+          nullable: true
+        receptor_condicion_iva:
+          $ref: "#/components/schemas/IvaCondition"
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/InvoiceLineRequest"
+        otros_impuestos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxLineRequest"
+        adicionales_rg:
+          type: object
+          additionalProperties:
+            type: string
+        leyenda:
+          type: string
+          nullable: true
+        qr_code:
+          type: string
+        motivo:
+          $ref: "#/components/schemas/AdjustmentReason"
+          description: |
+            Must be one of: Return, Discount, Cancellation, Error, PostBillingDiscount.
+
+    CreateNotaDebitoRequest:
+      type: object
+      required:
+        - consorcio_id
+        - punto_venta
+        - cae
+        - cae_vencimiento
+        - fecha_emision
+        - emisor_cuit
+        - emisor_razon_social
+        - emisor_domicilio
+        - emisor_inicio_actividades
+        - receptor_condicion_iva
+        - items
+        - otros_impuestos
+        - adicionales_rg
+        - qr_code
+        - motivo
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: Must match the original invoice's punto_venta.
+        cae:
+          type: string
+          minLength: 10
+          pattern: "^[A-Za-z0-9]+$"
+        cae_vencimiento:
+          type: string
+          format: date
+        fecha_emision:
+          type: string
+          format: date
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+        emisor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+        emisor_razon_social:
+          type: string
+          minLength: 1
+        emisor_domicilio:
+          type: string
+          minLength: 1
+        emisor_iibb:
+          type: string
+          nullable: true
+        emisor_inicio_actividades:
+          type: string
+          format: date
+        receptor_cuit:
+          type: string
+          pattern: "^[0-9]{11}$"
+          nullable: true
+        receptor_razon_social:
+          type: string
+          nullable: true
+        receptor_domicilio:
+          type: string
+          nullable: true
+        receptor_condicion_iva:
+          $ref: "#/components/schemas/IvaCondition"
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/InvoiceLineRequest"
+        otros_impuestos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxLineRequest"
+        adicionales_rg:
+          type: object
+          additionalProperties:
+            type: string
+        leyenda:
+          type: string
+          nullable: true
+        qr_code:
+          type: string
+        motivo:
+          $ref: "#/components/schemas/AdjustmentReason"
+          description: |
+            Must be one of: AdditionalCharge, PriceAdjustment, Interest, Other.
+
+    CreateReciboRequest:
+      type: object
+      required:
+        - consorcio_id
+        - tipo_comprobante
+        - punto_venta
+        - fecha_emision
+        - fecha_pago
+        - importe_pagado
+        - medio_pago
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        tipo_comprobante:
+          $ref: "#/components/schemas/ReceiptType"
+        punto_venta:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        fecha_emision:
+          type: string
+          format: date
+          description: Receipt emission date.
+        fecha_pago:
+          type: string
+          format: date
+          description: Date the payment was received (must not be in the future).
+        importe_pagado:
+          $ref: "#/components/schemas/Money"
+          description: Amount paid (must be > 0).
+        medio_pago:
+          type: string
+          minLength: 1
+          description: Payment method (e.g. "Transferencia bancaria", "Efectivo").
+          example: "Transferencia bancaria"
+        factura_asociada_id:
+          $ref: "#/components/schemas/UUID"
+          nullable: true
+          description: |
+            Associated invoice UUID.
+            At least one of factura_asociada_id or liquidacion_ref must be provided.
+        liquidacion_ref:
+          $ref: "#/components/schemas/UUID"
+          nullable: true
+          description: |
+            Associated liquidación UUID.
+            At least one of factura_asociada_id or liquidacion_ref must be provided.
+
+    # ── Response wrappers ───────────────────────────────────────────────────
+
+    InvoiceResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/Invoice"
+
+    NotaCreditoResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/NotaCredito"
+
+    NotaDebitoResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/NotaDebito"
+
+    ReciboResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/Recibo"
+
+    # ── Error ───────────────────────────────────────────────────────────────
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code.
+              example: "INVALID_CAE_FORMAT"
+            message:
+              type: string
+              description: Human-readable error description.
+              example: "CAE must be at least 10 characters"
+            details:
+              type: array
+              items:
+                type: string
+              description: Additional error details (field paths, etc.).
+
+  responses:
+    BadRequest:
+      description: Bad request — malformed input or validation failure.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid JWT Bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Authenticated but insufficient role (requires Admin or Accountant).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Requested resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Conflict — duplicate CAE or already-annulled resource.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    BusinessRuleViolation:
+      description: Business rule violation (e.g. Factura A without receptor CUIT, NC exceeds remaining amount).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"

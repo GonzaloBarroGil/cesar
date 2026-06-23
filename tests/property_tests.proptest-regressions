@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc ffa5a272015aebf0eef5f8013a288a2ed1e09dfaa9ec227fc93af84ef4016136 # shrinks to s = "a0𞴁"
+cc 485442eaf03119fd12ddc8c04bebbf0a5563046240c5d669e1cb41d3efdbd907 # shrinks to prefix = 33, body = 15406368

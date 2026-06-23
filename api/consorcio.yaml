@@ -1,0 +1,1397 @@
+openapi: "3.1.0"
+
+info:
+  title: CESAR - Consorcio Module
+  description: |
+    API for managing consorcios (condominium legal entities under CCC Art. 2044),
+    their unidades funcionales, propietarios, and fiscal periods.
+    
+    All endpoints require Bearer JWT authentication.  Endpoints marked `(ADMIN)`
+    additionally require the `Admin` role; `ACCOUNTANT` users receive **403 Forbidden**.
+  version: "1.0.0"
+  contact:
+    name: CESAR Team
+    url: https://github.com/cesar-team/cesar
+
+servers:
+  - url: /api/v1
+    description: API v1 base (relative to deployment origin)
+
+tags:
+  - name: Consorcio
+    description: Consorcio CRUD and UFs
+  - name: Propietarios
+    description: Propietario registry (owners & tenants)
+  - name: Periods
+    description: Fiscal periods with state machine (OPEN → CLOSED → ARCHIVED)
+
+# ─── Security ──────────────────────────────────────────────────────────
+security:
+  - BearerAuth: []
+
+# ─── Reusable schemas ──────────────────────────────────────────────────
+components:
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT obtained from `POST /api/v1/auth/login`.
+
+  headers:
+    IdempotencyKey:
+      description: |
+        Unique key to guarantee exactly-once semantics for mutation endpoints.
+        Omitting this header or sending a different key with the same request
+        parameters returns `409 Conflict` with code `IDEMPOTENCY_CONFLICT`.
+      required: false
+      schema:
+        type: string
+        format: uuid
+        example: "550e8400-e29b-41d4-a716-446655440000"
+
+  schemas:
+
+    # ── Primitives ─────────────────────────────────────────────────────
+
+    UUID:
+      type: string
+      format: uuid
+      description: Universally unique identifier (v7).
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+    CUIT:
+      type: object
+      description: Argentine tax identifier (CUIT).  Exactly 11 digits with a valid checksum.
+      properties:
+        value:
+          type: string
+          pattern: '^\d{11}$'
+          description: 11 numeric digits with modulo-11 checksum.
+          example: "30711111111"
+      required: [value]
+
+    Money:
+      type: object
+      description: Monetary amount in Argentine pesos with 2-decimal precision.
+      properties:
+        amount:
+          type: string
+          description: Decimal value with up to 2 fractional digits.
+          example: "1500.50"
+        currency:
+          type: string
+          enum: [ARS]
+          default: ARS
+          description: ISO 4217 currency code.
+      required: [amount]
+
+    Percentage:
+      type: object
+      description: Percentage value between 0.00 and 100.00 inclusive.
+      properties:
+        value:
+          type: string
+          description: Decimal percentage (0.00–100.00).
+          example: "12.50"
+      required: [value]
+
+    YYYYMM:
+      type: object
+      description: Year-month code in `YYYYMM` format (years 2000–2099, months 01–12).
+      properties:
+        code:
+          type: string
+          pattern: '^(20[0-9]{2}|209[0-9])(0[1-9]|1[0-2])$'
+          description: Six-digit year-month.
+          example: "202606"
+      required: [code]
+
+    TaxId:
+      type: object
+      description: |
+        Tax identification.  The `type` field selects the scheme:
+        - `CUIT` – 11-digit CUIT
+        - `CUIL` – 11-digit CUIL
+        - `DNI`  – 8-digit national ID
+        The `value` holds the raw numeric string.
+      properties:
+        type:
+          type: string
+          enum: [CUIT, CUIL, DNI]
+          description: Identification scheme.
+          example: CUIT
+        value:
+          type: string
+          description: Raw document number.
+          example: "20123456789"
+      required: [type, value]
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO 8601 UTC timestamp.
+      example: "2026-06-23T14:30:00Z"
+
+    Date:
+      type: string
+      format: date
+      description: ISO 8601 date (no time component).
+      example: "2026-06-01"
+
+    IvaCondition:
+      type: string
+      enum: [RI, EXENTO, MONOTRIBUTISTA, CF]
+      description: |
+        AFIP IVA condition:
+        - `RI` – Responsable Inscripto
+        - `EXENTO` – Exento
+        - `MONOTRIBUTISTA` – Monotributista
+        - `CF` – Consumidor Final
+
+    # ── Enums ──────────────────────────────────────────────────────────
+
+    ConsorcioStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+      description: Lifecycle status of a consorcio.
+
+    UfStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+      description: Lifecycle status of a unidad funcional.
+
+    PeriodStatus:
+      type: string
+      enum: [OPEN, CLOSED, ARCHIVED]
+      description: |
+        Fiscal period state machine:
+        - `OPEN` – accepting charges / liquidations.
+        - `CLOSED` – charges frozen, ready for archive.
+        - `ARCHIVED` – immutable; no further modifications allowed.
+        Transitions: OPEN → CLOSED → ARCHIVED (no skipping, no reversing).
+
+    # ── Domain entities ────────────────────────────────────────────────
+
+    Consorcio:
+      type: object
+      description: |
+        Aggregate root representing a condominium legal entity (CCC Art. 2044).
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        cuit:
+          $ref: '#/components/schemas/CUIT'
+        razon_social:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Legal name of the consorcio, trimmed.
+          example: "Consorcio Edificio Las Palmas"
+        domicilio:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Physical address, trimmed.
+          example: "Av. Santa Fe 2840, CABA"
+        admin_matricula:
+          oneOf:
+            - type: string
+              pattern: '^MAT-\d{3}-\d{5}$'
+              description: CABA Ley 941 administrator matrícula (format `MAT-NNN-NNNNN`).
+              example: "MAT-001-12345"
+            - type: 'null'
+        fiscal_year_start:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Month (1–12) on which the fiscal year begins.
+          example: 1
+        late_interest_rate:
+          $ref: '#/components/schemas/Percentage'
+        round_off_limit:
+          $ref: '#/components/schemas/Money'
+        status:
+          $ref: '#/components/schemas/ConsorcioStatus'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+      required:
+        - id
+        - cuit
+        - razon_social
+        - domicilio
+        - fiscal_year_start
+        - late_interest_rate
+        - round_off_limit
+        - status
+        - created_at
+        - updated_at
+
+    Exemption:
+      type: object
+      description: Expense-group exemption for a unidad funcional.
+      properties:
+        expense_group:
+          type: string
+          minLength: 1
+          description: Expense group code that the UF is exempt from.
+          example: "A"
+        reason:
+          type: string
+          minLength: 1
+          description: Justification for the exemption.
+          example: "Not applicable per assembly act 2025-03"
+      required: [expense_group, reason]
+
+    UnidadFuncional:
+      type: object
+      description: |
+        Functional unit within a consorcio (CCC Art. 2056(f)(g)).
+        Represents an apartment, garage, commercial unit, etc.
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        consorcio_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+          minLength: 1
+          description: Unique identifier within the consorcio (e.g. "1A", "PB", "COCH-01").
+          example: "1A"
+        percentage:
+          $ref: '#/components/schemas/Percentage'
+        floor:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Floor number (0 = ground floor).
+          example: 3
+        apartment:
+          type: string
+          nullable: true
+          description: Apartment label (e.g. "A", "A-BIS").
+          example: "A"
+        current_owner_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        current_tenant_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        expense_exemptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Exemption'
+        status:
+          $ref: '#/components/schemas/UfStatus'
+      required:
+        - id
+        - consorcio_id
+        - code
+        - percentage
+        - expense_exemptions
+        - status
+
+    Propietario:
+      type: object
+      description: Registered owner or tenant in the propietario registry.
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        tax_id:
+          $ref: '#/components/schemas/TaxId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Full name, trimmed.
+          example: "Juan Pérez"
+        email:
+          type: string
+          format: email
+          minLength: 5
+          description: Valid email address (must contain `@` and a domain with `.`).
+          example: "juan.perez@example.com"
+        phone:
+          type: string
+          nullable: true
+          description: Optional contact phone number.
+          example: "+54 11 5555-0123"
+        iva_condition:
+          $ref: '#/components/schemas/IvaCondition'
+        signature_hash:
+          type: string
+          nullable: true
+          minLength: 64
+          maxLength: 64
+          pattern: '^[a-fA-F0-9]{64}$'
+          description: |
+            SHA-256 hash of the propietario's digital signature (exactly 64 hex chars).
+            Used for receipt validation.
+          example: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0"
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+      required:
+        - id
+        - tax_id
+        - name
+        - email
+        - iva_condition
+        - created_at
+        - updated_at
+
+    Period:
+      type: object
+      description: |
+        Fiscal period (CCC Art. 2067(e)).  Governed by a state machine:
+        OPEN → CLOSED → ARCHIVED.
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        consorcio_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          $ref: '#/components/schemas/YYYYMM'
+        start_date:
+          $ref: '#/components/schemas/Date'
+        end_date:
+          $ref: '#/components/schemas/Date'
+        due_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          $ref: '#/components/schemas/PeriodStatus'
+        closed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+      required:
+        - id
+        - consorcio_id
+        - code
+        - start_date
+        - end_date
+        - due_date
+        - status
+        - created_at
+        - updated_at
+
+    # ── Request bodies ─────────────────────────────────────────────────
+
+    CreateConsorcioRequest:
+      type: object
+      description: Payload to create a new consorcio.
+      properties:
+        cuit:
+          type: string
+          pattern: '^\d{11}$'
+          description: Consorcio CUIT (11 digits, valid modulo-11 checksum).
+          example: "30711111111"
+        razon_social:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Legal name (trimmed).
+          example: "Consorcio Edificio Las Palmas"
+        domicilio:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Physical address (trimmed).
+          example: "Av. Santa Fe 2840, CABA"
+        admin_matricula:
+          type: string
+          nullable: true
+          pattern: '^MAT-\d{3}-\d{5}$'
+          description: |
+            CABA Ley 941 administrator registration number.
+            Format: `MAT-NNN-NNNNN`.  Optional; omit or set `null`.
+          example: "MAT-001-12345"
+        fiscal_year_start:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Month (1–12) on which the fiscal year begins.
+          example: 1
+        late_interest_rate:
+          type: string
+          description: Late-payment interest rate as a decimal percentage (0.00–100.00).
+          example: "3.50"
+        round_off_limit:
+          type: string
+          description: |
+            Maximum rounding difference allowed when distributing expenses.
+            Must be non-negative.  E.g. `"0.50"` means rounding differences
+            up to 50 cents are absorbed without further proration.
+          example: "0.50"
+      required:
+        - cuit
+        - razon_social
+        - domicilio
+        - fiscal_year_start
+        - late_interest_rate
+        - round_off_limit
+
+    UpdateConsorcioRequest:
+      type: object
+      description: |
+        Partial update of consorcio fields.  Every field is optional;
+        only supplied fields are changed.  Use `null` for `admin_matricula`
+        to clear the value.
+      properties:
+        razon_social:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: "Consorcio Edificio Las Palmas II"
+        domicilio:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: "Av. Córdoba 1234, CABA"
+        admin_matricula:
+          oneOf:
+            - type: string
+              pattern: '^MAT-\d{3}-\d{5}$'
+            - type: 'null'
+          description: Set to a valid matrícula, or `null` to clear it.
+          example: "MAT-002-67890"
+        fiscal_year_start:
+          type: integer
+          minimum: 1
+          maximum: 12
+          example: 7
+        late_interest_rate:
+          type: string
+          description: Decimal percentage (0.00–100.00).
+          example: "4.00"
+        round_off_limit:
+          type: string
+          description: Non-negative decimal amount.
+          example: "1.00"
+      # No required fields — everything is optional.
+
+    ConfigureUfsRequest:
+      type: object
+      description: |
+        Full replacement of all unidades funcionales for a consorcio.
+        **Invariant:** the sum of all `percentage` values must equal exactly `100.00`.
+        At least one active UF must be present.
+      properties:
+        ufs:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/UfInput'
+      required: [ufs]
+
+    UfInput:
+      type: object
+      description: Input for a single unidad funcional.
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Unique code within the consorcio.
+          example: "1A"
+        percentage:
+          type: string
+          description: Prorate percentage for this UF (0.00–100.00).
+          example: "25.00"
+        floor:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Floor number.
+          example: 1
+        apartment:
+          type: string
+          nullable: true
+          description: Apartment label.
+          example: "A"
+        current_owner_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        current_tenant_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        expense_exemptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExemptionInput'
+          default: []
+      required:
+        - code
+        - percentage
+
+    ExemptionInput:
+      type: object
+      properties:
+        expense_group:
+          type: string
+          minLength: 1
+          example: "A"
+        reason:
+          type: string
+          minLength: 1
+          example: "Not applicable"
+      required: [expense_group, reason]
+
+    RegisterPropietarioRequest:
+      type: object
+      description: Payload to register a new owner or tenant.
+      properties:
+        tax_id:
+          type: object
+          properties:
+            type:
+              type: string
+              enum: [CUIT, CUIL, DNI]
+              example: CUIT
+            value:
+              type: string
+              example: "20123456789"
+          required: [type, value]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Full name, trimmed.
+          example: "Juan Pérez"
+        email:
+          type: string
+          format: email
+          minLength: 5
+          description: Valid email with `@` and a domain containing `.`.
+          example: "juan.perez@example.com"
+        phone:
+          type: string
+          nullable: true
+          description: Contact phone number.
+          example: "+54 11 5555-0123"
+        iva_condition:
+          $ref: '#/components/schemas/IvaCondition'
+        signature_hash:
+          type: string
+          nullable: true
+          minLength: 64
+          maxLength: 64
+          pattern: '^[a-fA-F0-9]{64}$'
+          description: SHA-256 hex digest of digital signature (64 chars).
+          example: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0"
+      required:
+        - tax_id
+        - name
+        - email
+        - iva_condition
+
+    OpenPeriodRequest:
+      type: object
+      description: |
+        Payload to open a new fiscal period.  Dates must satisfy:
+        `start_date < end_date < due_date`.
+        Only **one** OPEN period is allowed per consorcio at a time.
+      properties:
+        code:
+          type: string
+          pattern: '^(20[0-9]{2}|209[0-9])(0[1-9]|1[0-2])$'
+          description: Period code in YYYYMM format. Must be unique within the consorcio.
+          example: "202606"
+        start_date:
+          $ref: '#/components/schemas/Date'
+        end_date:
+          $ref: '#/components/schemas/Date'
+        due_date:
+          $ref: '#/components/schemas/Date'
+      required:
+        - code
+        - start_date
+        - end_date
+        - due_date
+
+    # ── Response wrappers ──────────────────────────────────────────────
+
+    ConsorcioResponse:
+      type: object
+      description: Single consorcio response.
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        cuit:
+          $ref: '#/components/schemas/CUIT'
+        razon_social:
+          type: string
+        domicilio:
+          type: string
+        admin_matricula:
+          oneOf:
+            - type: string
+              pattern: '^MAT-\d{3}-\d{5}$'
+            - type: 'null'
+        fiscal_year_start:
+          type: integer
+        late_interest_rate:
+          $ref: '#/components/schemas/Percentage'
+        round_off_limit:
+          $ref: '#/components/schemas/Money'
+        status:
+          $ref: '#/components/schemas/ConsorcioStatus'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    UfsResponse:
+      type: object
+      properties:
+        ufs:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnidadFuncional'
+
+    PropietarioResponse:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        tax_id:
+          $ref: '#/components/schemas/TaxId'
+        name:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        iva_condition:
+          $ref: '#/components/schemas/IvaCondition'
+        signature_hash:
+          type: string
+          nullable: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    PropietarioListResponse:
+      type: object
+      properties:
+        propietarios:
+          type: array
+          items:
+            $ref: '#/components/schemas/Propietario'
+
+    PeriodResponse:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        consorcio_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          $ref: '#/components/schemas/YYYYMM'
+        start_date:
+          $ref: '#/components/schemas/Date'
+        end_date:
+          $ref: '#/components/schemas/Date'
+        due_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          $ref: '#/components/schemas/PeriodStatus'
+        closed_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    # ── Error ──────────────────────────────────────────────────────────
+
+    ErrorDetail:
+      type: object
+      properties:
+        field:
+          type: string
+          description: The field or parameter that caused the error.
+        message:
+          type: string
+          description: Human-readable explanation of the problem.
+
+    ErrorResponse:
+      type: object
+      description: Standard error envelope for all API errors.
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: |
+                Machine-readable error code:
+                - `UNAUTHORIZED` – Missing or invalid JWT.
+                - `FORBIDDEN` – Insufficient role (requires ADMIN).
+                - `NOT_FOUND` – Resource does not exist.
+                - `CONFLICT` – Duplicate or state conflict.
+                - `IDEMPOTENCY_CONFLICT` – Idempotency key mismatch.
+                - `VALIDATION_ERROR` – Input validation failure.
+                - `BUSINESS_RULE_VIOLATION` – Domain invariant violated.
+                - `INTERNAL_ERROR` – Unexpected server error.
+                - `DATABASE_ERROR` – Persistence failure.
+              example: "VALIDATION_ERROR"
+            message:
+              type: string
+              description: Human-readable description.
+              example: "CUIT must have 11 digits, got 10"
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/ErrorDetail'
+              description: Optional per-field details when applicable.
+          required: [code, message]
+
+# ─── Paths ─────────────────────────────────────────────────────────────
+
+paths:
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Consorcio CRUD
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /consorcios:
+    post:
+      tags: [Consorcio]
+      summary: Create a new consorcio (ADMIN)
+      description: |
+        Registers a new condominium legal entity.  The CUIT must be a
+        valid, unique 11-digit Argentine tax identifier.  On success the
+        consorcio is created with status `ACTIVE`.
+      operationId: createConsorcio
+      parameters:
+        - $ref: '#/components/headers/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConsorcioRequest'
+      responses:
+        '201':
+          description: Consorcio created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsorcioResponse'
+        '400':
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Duplicate CUIT or idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            Validation error (e.g. invalid CUIT checksum, empty razon_social,
+            month out of range, negative round-off limit, interest rate out of range).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server or database error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /consorcios/{id}:
+    get:
+      tags: [Consorcio]
+      summary: Retrieve a consorcio by ID
+      description: Returns the full consorcio aggregate by its UUID.
+      operationId: getConsorcio
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Consorcio found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsorcioResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags: [Consorcio]
+      summary: Update consorcio fields (ADMIN)
+      description: |
+        Partial update.  Only the fields present in the request body are
+        modified.  Set `admin_matricula` to `null` to clear it.
+      operationId: updateConsorcio
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/headers/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateConsorcioRequest'
+      responses:
+        '200':
+          description: Consorcio updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsorcioResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation or business rule violation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Unidades Funcionales
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /consorcios/{id}/ufs:
+    put:
+      tags: [Consorcio]
+      summary: Configure all UFs for a consorcio (ADMIN)
+      description: |
+        Replaces all unidades funcionales for the given consorcio.
+        The sum of `percentage` values across all UFs must equal exactly
+        `100.00`.  At least one active UF is required.
+
+        **CAUTION:** This is a full replacement, not a delta.
+      operationId: configureUfs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/headers/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigureUfsRequest'
+      responses:
+        '201':
+          description: UFs configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UfsResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Conflict – duplicate UF code or idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            Business rule violation:
+            - Percentages do not sum to exactly 100.00%.
+            - No active UFs.
+            - Invalid expense group.
+            - Duplicate exemption.
+            - Tenant is the same as owner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Propietarios
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /consorcios/{id}/propietarios:
+    post:
+      tags: [Propietarios]
+      summary: Register a new propietario (ADMIN)
+      description: |
+        Registers an owner or tenant in the consorcio's propietario registry.
+        The `tax_id` combination of `type` + `value` must be unique within
+        the consorcio.
+      operationId: registerPropietario
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/headers/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPropietarioRequest'
+      responses:
+        '201':
+          description: Propietario registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropietarioResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Duplicate TaxId or idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            Validation error – invalid email format, empty name, invalid
+            iva_condition, or invalid signature_hash.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      tags: [Propietarios]
+      summary: List all propietarios for a consorcio
+      description: Returns all registered owners and tenants for the given consorcio.
+      operationId: listPropietarios
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: List of propietarios.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropietarioListResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /consorcios/{id}/propietarios/{tax_id}:
+    get:
+      tags: [Propietarios]
+      summary: Find propietario by tax identifier
+      description: |
+        Looks up a propietario by raw tax-id string in the URL path.
+        The server parses the digits and attempts to match against
+        CUIT (11 digits), CUIL (11 digits), or DNI (8 digits).
+      operationId: findPropietarioByTaxId
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: tax_id
+          in: path
+          required: true
+          description: |
+            Raw numeric tax identifier.  The server strips non-digit
+            characters and infers the type from length:
+            - 11 digits → tries CUIT, then CUIL.
+            - 8 digits  → DNI.
+          schema:
+            type: string
+            example: "20123456789"
+      responses:
+        '200':
+          description: Propietario found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropietarioResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio or propietario not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # Fiscal Periods
+  # ═══════════════════════════════════════════════════════════════════════
+
+  /consorcios/{id}/periodos:
+    post:
+      tags: [Periods]
+      summary: Open a new fiscal period (ADMIN)
+      description: |
+        Creates a new period with status `OPEN`.  Dates must satisfy:
+        `start_date < end_date < due_date`.  Only one OPEN period is
+        allowed per consorcio at any given time.  The `code` must be
+        unique within the consorcio.
+      operationId: openPeriod
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/headers/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenPeriodRequest'
+      responses:
+        '201':
+          description: Period opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Conflict – duplicate period code, another OPEN period already
+            exists, or idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            Validation error – invalid YYYYMM code, invalid date ordering
+            (end <= start or due < end), or other business rule violation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /consorcios/{id}/periodos/{period_id}/close:
+    put:
+      tags: [Periods]
+      summary: Close an OPEN period (ADMIN)
+      description: |
+        Transitions the period from `OPEN` to `CLOSED`.  A `closed_at`
+        timestamp is set.  Once closed, charges are frozen and the period
+        is ready for archiving.
+
+        **State precondition:** period must be `OPEN`.
+      operationId: closePeriod
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: period_id
+          in: path
+          required: true
+          description: Period UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/headers/IdempotencyKey'
+      responses:
+        '200':
+          description: Period closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio or period not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            Business rule violation – period is not `OPEN` (already closed,
+            archived, or in a state that cannot transition to CLOSED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /consorcios/{id}/periodos/{period_id}/archive:
+    put:
+      tags: [Periods]
+      summary: Archive a CLOSED period (ADMIN)
+      description: |
+        Transitions the period from `CLOSED` to `ARCHIVED`.  Once archived,
+        the period is immutable – no further modifications, charges,
+        or liquidations are permitted.
+
+        **State precondition:** period must be `CLOSED`.
+      operationId: archivePeriod
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Consorcio UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: period_id
+          in: path
+          required: true
+          description: Period UUID.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/headers/IdempotencyKey'
+      responses:
+        '200':
+          description: Period archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Consorcio or period not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-key conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            Business rule violation – period is not `CLOSED` (still open
+            or already archived).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'

@@ -1,0 +1,964 @@
+openapi: "3.1.0"
+info:
+  title: CESAR Debt API
+  description: |
+    Liquidación calculation and Certificado de Deuda generation for consorcios.
+    Implements Argentine Civil and Commercial Code (CCC) Art. 2048 ¶4 for
+    executive titles, and ARCA fiscal period conventions.
+  version: "0.4.0"
+  contact:
+    name: CESAR Team
+
+servers:
+  - url: /api/v1
+    description: API v1 base
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Liquidaciones
+    description: Monthly debt calculation per unit
+  - name: Certificados
+    description: Certificado de Deuda for legal enforcement
+  - name: PDF
+    description: Document generation
+
+paths:
+  # ═══════════════════════════════════════════════════════════════════════════
+  # LIQUIDACIONES
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /debt/liquidaciones:
+    post:
+      tags: [Liquidaciones]
+      summary: Generate liquidación for a single unit
+      description: |
+        Generates a liquidación (monthly debt statement) for a single unidad
+        funcional in a given fiscal period.
+        Requires ADMIN role. The authenticated user must have a consorcio_id.
+        The period code must be in YYYYMM format (e.g. "202606").
+      operationId: generateLiquidacion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateLiquidacionRequest"
+      responses:
+        "201":
+          description: Liquidación generated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateLiquidacionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+    get:
+      tags: [Liquidaciones]
+      summary: List liquidaciones
+      description: |
+        List liquidaciones with optional filters: consorcio_id, period_code,
+        unit_id, and status. If consorcio_id is not specified, it is taken
+        from the authenticated user's scope.
+      operationId: listLiquidaciones
+      parameters:
+        - name: consorcio_id
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Filter by consorcio (defaults to user scope).
+        - name: period_code
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[0-9]{6}$"
+          description: Filter by fiscal period in YYYYMM format.
+          example: "202606"
+        - name: unit_id
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Filter by unidad funcional.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["DRAFT", "ISSUED", "SETTLED", "CANCELLED"]
+          description: |
+            Filter by liquidación status (case-insensitive).
+            Valid values: DRAFT, ISSUED, SETTLED, CANCELLED.
+      responses:
+        "200":
+          description: List of liquidaciones matching the filters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListLiquidacionesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /debt/liquidaciones/batch:
+    post:
+      tags: [Liquidaciones]
+      summary: Generate liquidaciones for all units
+      description: |
+        Generates liquidaciones for every active unidad funcional in the
+        consorcio for the given fiscal period.
+        Requires ADMIN role.
+      operationId: generateLiquidacionBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateBatchLiquidacionRequest"
+      responses:
+        "201":
+          description: Batch of liquidaciones generated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateBatchLiquidacionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /debt/liquidaciones/{id}:
+    get:
+      tags: [Liquidaciones]
+      summary: Get liquidación by ID
+      description: Retrieve a single liquidación by its UUID.
+      operationId: getLiquidacion
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Liquidación UUID
+      responses:
+        "200":
+          description: Liquidación found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetLiquidacionResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /debt/liquidaciones/{id}/issue:
+    put:
+      tags: [Liquidaciones]
+      summary: Issue a liquidación
+      description: |
+        Transitions a liquidación from DRAFT to ISSUED status.
+        Once issued, the liquidación becomes immutable for recalculation.
+        Requires ADMIN role.
+        Valid transitions: DRAFT → ISSUED.
+      operationId: issueLiquidacion
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Liquidación UUID to issue
+      responses:
+        "200":
+          description: Liquidación issued successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssueLiquidacionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+  /debt/liquidaciones/{id}/pdf:
+    get:
+      tags: [PDF]
+      summary: Download liquidación as PDF
+      description: |
+        Download a liquidación as a PDF document.
+        **CURRENTLY NOT IMPLEMENTED** — returns 501 Not Implemented
+        pending PDF generation infrastructure.
+      operationId: downloadLiquidacionPdf
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Liquidación UUID
+      responses:
+        "501":
+          description: PDF generation is not yet available.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # CERTIFICADOS DE DEUDA
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /debt/certificados:
+    post:
+      tags: [Certificados]
+      summary: Generate certificado de deuda
+      description: |
+        Generates a Certificado de Deuda from an issued liquidación.
+        The certificado can serve as an executive title under CCC Art. 2048 ¶4
+        when signed by the administrator.
+        Requires ADMIN role.
+      operationId: generateCertificado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateCertificadoRequest"
+      responses:
+        "201":
+          description: Certificado de Deuda generated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateCertificadoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+    get:
+      tags: [Certificados]
+      summary: List certificados by unit
+      description: |
+        List all certificados de deuda for a given unidad funcional.
+        The unit_id query parameter is required.
+      operationId: listCertificados
+      parameters:
+        - name: unit_id
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Unidad funcional UUID.
+      responses:
+        "200":
+          description: List of certificados for the unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCertificadosResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /debt/certificados/{id}:
+    get:
+      tags: [Certificados]
+      summary: Get certificado de deuda
+      description: Retrieve a single certificado de deuda by its UUID.
+      operationId: getCertificado
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Certificado UUID
+      responses:
+        "200":
+          description: Certificado found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetCertificadoResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /debt/certificados/{id}/sign:
+    put:
+      tags: [Certificados]
+      summary: Sign certificado de deuda
+      description: |
+        Adds the administrator's signature to the certificado, making it
+        a legally enforceable executive title (CCC Art. 2048 ¶4).
+        Requires ADMIN role.
+        If the signature is a non-empty string, `is_executive_title` becomes true.
+      operationId: signCertificado
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UUID"
+          description: Certificado UUID to sign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignCertificadoRequest"
+      responses:
+        "200":
+          description: Certificado signed successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignCertificadoResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/BusinessRuleViolation"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT Bearer token obtained via `/api/v1/auth/login`.
+        The token encodes user role and optional consorcio_id.
+        Liquidación/certificado endpoints require ADMIN role.
+
+  schemas:
+    # ── Primitives ──────────────────────────────────────────────────────────
+
+    UUID:
+      type: string
+      format: uuid
+      description: Universally unique identifier (UUID v7).
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: number
+          format: decimal
+          description: Monetary amount precise to 2 decimal places.
+          example: 15240.50
+        currency:
+          type: string
+          default: "ARS"
+          description: ISO 4217 currency code (always ARS).
+          example: "ARS"
+
+    Percentage:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: number
+          format: decimal
+          minimum: 0.00
+          maximum: 100.00
+          description: Percentage value between 0.00 and 100.00.
+          example: 5.25
+
+    YYYYMM:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: Fiscal period in YYYYMM format (e.g. 202606).
+          example: "202606"
+
+    # ── Enums ───────────────────────────────────────────────────────────────
+
+    LiquidacionStatus:
+      type: string
+      enum: ["DRAFT", "ISSUED", "SETTLED", "CANCELLED"]
+      description: |
+        Liquidación lifecycle:
+        - `DRAFT` — editable, can be recalculated
+        - `ISSUED` — immutable, ready for billing
+        - `SETTLED` — fully paid
+        - `CANCELLED` — voided
+        Valid transitions: DRAFT → ISSUED | CANCELLED; ISSUED → SETTLED | CANCELLED.
+
+    DistributionType:
+      type: string
+      enum: ["PERCENTAGE", "EQUAL", "INDIVIDUAL"]
+      description: |
+        How an expense is distributed across units:
+        - `PERCENTAGE` — by unit's prorrateo percentage (default)
+        - `EQUAL` — split equally across non-exempt units
+        - `INDIVIDUAL` — charged to specific unit(s) only
+
+    CertStatus:
+      type: string
+      enum: ["VIGENTE", "VENCIDO", "EJECUTADO"]
+      description: |
+        Certificado de Deuda lifecycle:
+        - `VIGENTE` — currently valid
+        - `VENCIDO` — past expiration date
+        - `EJECUTADO` — presented for judicial enforcement
+
+    # ── Embedded types ──────────────────────────────────────────────────────
+
+    ExpenseAllocation:
+      type: object
+      required:
+        - expense_id
+        - expense_group
+        - description
+        - total_cost
+        - distribution_type
+        - unit_percentage_applied
+        - unit_share
+      properties:
+        expense_id:
+          $ref: "#/components/schemas/UUID"
+          description: The expense record ID.
+        expense_group:
+          type: string
+          description: Group the expense belongs to (e.g. "Servicios", "Mantenimiento").
+        description:
+          type: string
+          description: Expense description.
+        total_cost:
+          $ref: "#/components/schemas/Money"
+          description: Total cost of this expense before distribution.
+        distribution_type:
+          $ref: "#/components/schemas/DistributionType"
+          description: How this expense was distributed.
+        unit_percentage_applied:
+          $ref: "#/components/schemas/Percentage"
+          description: |
+            The percentage factor applied to compute this unit's share.
+            For PERCENTAGE distribution: the unit's prorrateo.
+            For EQUAL: 100/N.
+            For INDIVIDUAL: 100% (or 0% if not charged).
+        unit_share:
+          $ref: "#/components/schemas/Money"
+          description: |
+            This unit's share of the expense.
+            Computed as total_cost × (unit_percentage_applied / 100).
+
+    PeriodBreakdownItem:
+      type: object
+      required:
+        - period_code
+        - amount
+      properties:
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+          description: Fiscal period this debt component belongs to.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Debt amount for this period within the certificado.
+
+    # ── Liquidacion ─────────────────────────────────────────────────────────
+
+    Liquidacion:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - period_code
+        - unit_id
+        - previous_balance
+        - expenses_breakdown
+        - total_unit_expenses
+        - compensatory_interest
+        - punitive_interest
+        - round_off
+        - total_debt
+        - payments_applied
+        - current_balance
+        - liquidacion_number
+        - qr_code
+        - status
+        - hash
+        - version
+        - generated_at
+        - created_at
+        - tombstone
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+          description: Fiscal period (e.g. 202606).
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+          description: Unidad funcional this liquidación applies to.
+        previous_balance:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Debt carried over from the prior period.
+            I17/I18: latest ISSUED liquidación balance for this unit before this period.
+        expenses_breakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpenseAllocation"
+          description: Per-expense allocation breakdown.
+        total_unit_expenses:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Sum of all expenses_breakdown[].unit_share (I1 invariant).
+        compensatory_interest:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Interest awarded to the consorcio for late payment (I9).
+            Computed as total_unit_expenses × (compensatory_rate / 100).
+        punitive_interest:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Punitive interest on existing debt (I8).
+            Computed as previous_balance × (monthly_punitive_rate / 100).
+            Only applied when previous_balance > 0.
+        round_off:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Rounding adjustment (± small amount, signed) to achieve whole cents.
+            Must be within configurable limits.
+        total_debt:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Total debt for this period (I5 invariant):
+            previous_balance + total_unit_expenses + compensatory_interest + punitive_interest + round_off
+        payments_applied:
+          $ref: "#/components/schemas/Money"
+          description: Payments received against this liquidación.
+        current_balance:
+          $ref: "#/components/schemas/Money"
+          description: |
+            Outstanding balance (I6 invariant):
+            total_debt - payments_applied
+        liquidacion_number:
+          type: string
+          description: Unique liquidación number (e.g. "LC-202606-001").
+        qr_code:
+          type: string
+          description: QR code for payment reference.
+        status:
+          $ref: "#/components/schemas/LiquidacionStatus"
+        hash:
+          type: string
+          description: SHA-256 hash for immutable audit (P3).
+        version:
+          type: integer
+          minimum: 1
+          description: Version number incremented on each recalculation.
+        generated_at:
+          type: string
+          format: date-time
+          description: When this version was generated.
+        issued_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the liquidación was issued (populated on DRAFT→ISSUED).
+        created_at:
+          type: string
+          format: date-time
+        tombstone:
+          type: boolean
+          description: Soft-delete marker.
+
+    # ── CertificadoDeuda ────────────────────────────────────────────────────
+
+    CertificadoDeuda:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - unit_id
+        - total_debt
+        - period_breakdown
+        - issue_date
+        - expires_at
+        - administrator_signature
+        - status
+        - is_executive_title
+        - source_liquidacion_hashes
+        - hash
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+          description: Unidad funcional that owes the debt.
+        total_debt:
+          $ref: "#/components/schemas/Money"
+          description: Total certified debt amount.
+        period_breakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeriodBreakdownItem"
+          description: Period-by-period breakdown of the total debt.
+        issue_date:
+          type: string
+          format: date
+          description: Date the certificado was issued.
+        expires_at:
+          type: string
+          format: date
+          description: |
+            Expiration date. After this date the certificado becomes VENCIDO.
+            Must be issued within 3 business days of the underlying liquidación.
+        administrator_signature:
+          type: string
+          description: |
+            Administrator's digital signature.
+            When non-empty, the certificado becomes an executive title (CCC Art. 2048 ¶4).
+        consejo_approval:
+          type: string
+          nullable: true
+          description: Optional consejo de propietarios approval reference.
+        status:
+          $ref: "#/components/schemas/CertStatus"
+        is_executive_title:
+          type: boolean
+          description: |
+            True when the certificado bears the administrator's signature
+            (and consejo approval if consejo exists), making it legally
+            enforceable under CCC Art. 2048 ¶4 (I14 invariant).
+        source_liquidacion_hashes:
+          type: array
+          items:
+            type: string
+          description: SHA-256 hashes of the source liquidaciones for auditability.
+        hash:
+          type: string
+          description: SHA-256 hash of this certificado for tamper-evidence.
+
+    # ── InterestTable ───────────────────────────────────────────────────────
+
+    InterestTable:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - period_code
+        - annual_percentage
+        - created_at
+        - created_by
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+          description: Period from which this rate is effective.
+        annual_percentage:
+          $ref: "#/components/schemas/Percentage"
+          description: |
+            Annual punitive interest rate. Monthly rate = annual_percentage / 12.
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          $ref: "#/components/schemas/UUID"
+
+    # ── CompensatoryInterest ────────────────────────────────────────────────
+
+    CompensatoryInterest:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - period_code
+        - unit_id
+        - percentage
+        - description
+        - created_at
+        - created_by
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+        percentage:
+          $ref: "#/components/schemas/Percentage"
+          description: |
+            Compensatory interest rate for this unit.
+            Applied as total_unit_expenses × (percentage / 100).
+        description:
+          type: string
+          description: Reason for the compensatory interest.
+        comments:
+          type: string
+          nullable: true
+          description: Optional notes.
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          $ref: "#/components/schemas/UUID"
+
+    # ── Request bodies ──────────────────────────────────────────────────────
+
+    GenerateLiquidacionRequest:
+      type: object
+      required:
+        - period_code
+        - unit_id
+      properties:
+        period_code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: Fiscal period in YYYYMM format (e.g. "202606").
+          example: "202606"
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+          description: Unidad funcional to generate the liquidación for.
+
+    GenerateBatchLiquidacionRequest:
+      type: object
+      required:
+        - period_code
+      properties:
+        period_code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: |
+            Fiscal period in YYYYMM format.
+            Liquidaciones will be generated for ALL active unidades funcionales
+            in the consorcio.
+          example: "202606"
+
+    GenerateCertificadoRequest:
+      type: object
+      required:
+        - unit_id
+        - liquidacion_id
+        - administrator_signature
+      properties:
+        unit_id:
+          $ref: "#/components/schemas/UUID"
+          description: Unidad funcional the certificado is for.
+        liquidacion_id:
+          $ref: "#/components/schemas/UUID"
+          description: |
+            Source liquidación UUID.
+            The liquidación must be in ISSUED status.
+        administrator_signature:
+          type: string
+          minLength: 1
+          description: |
+            Administrator's digital signature.
+            Required for the certificado to be an executive title under CCC Art. 2048 ¶4.
+        consejo_approval:
+          type: string
+          nullable: true
+          description: Optional approval reference from the consejo de propietarios.
+
+    SignCertificadoRequest:
+      type: object
+      required:
+        - administrator_signature
+      properties:
+        administrator_signature:
+          type: string
+          description: |
+            Administrator's digital signature.
+            If non-empty, the certificado becomes an executive title.
+            If empty, the certificado loses its executive title status.
+
+    # ── Response wrappers ───────────────────────────────────────────────────
+
+    GenerateLiquidacionResponse:
+      type: object
+      required: [liquidacion]
+      properties:
+        liquidacion:
+          $ref: "#/components/schemas/Liquidacion"
+
+    GenerateBatchLiquidacionResponse:
+      type: object
+      required: [liquidaciones, count]
+      properties:
+        liquidaciones:
+          type: array
+          items:
+            $ref: "#/components/schemas/Liquidacion"
+        count:
+          type: integer
+          minimum: 0
+          description: Number of liquidaciones generated.
+
+    ListLiquidacionesResponse:
+      type: object
+      required: [liquidaciones, count]
+      properties:
+        liquidaciones:
+          type: array
+          items:
+            $ref: "#/components/schemas/Liquidacion"
+        count:
+          type: integer
+          minimum: 0
+          description: Total number of liquidaciones matching the filters.
+
+    GetLiquidacionResponse:
+      type: object
+      required: [liquidacion]
+      properties:
+        liquidacion:
+          $ref: "#/components/schemas/Liquidacion"
+
+    IssueLiquidacionResponse:
+      type: object
+      required: [liquidacion]
+      properties:
+        liquidacion:
+          $ref: "#/components/schemas/Liquidacion"
+          description: Liquidación with status changed to ISSUED.
+
+    GenerateCertificadoResponse:
+      type: object
+      required: [certificado]
+      properties:
+        certificado:
+          $ref: "#/components/schemas/CertificadoDeuda"
+
+    GetCertificadoResponse:
+      type: object
+      required: [certificado]
+      properties:
+        certificado:
+          $ref: "#/components/schemas/CertificadoDeuda"
+
+    ListCertificadosResponse:
+      type: object
+      required: [certificados, count]
+      properties:
+        certificados:
+          type: array
+          items:
+            $ref: "#/components/schemas/CertificadoDeuda"
+        count:
+          type: integer
+          minimum: 0
+          description: Number of certificados returned.
+
+    SignCertificadoResponse:
+      type: object
+      required: [certificado]
+      properties:
+        certificado:
+          $ref: "#/components/schemas/CertificadoDeuda"
+          description: Certificado with updated signature and executive title status.
+
+    # ── Error ───────────────────────────────────────────────────────────────
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code.
+              example: "LIQUIDACION_NOT_FOUND"
+            message:
+              type: string
+              description: Human-readable error description.
+              example: "Liquidacion 0192a8b3-... not found"
+            details:
+              type: array
+              items:
+                type: string
+              description: Additional error details.
+
+  responses:
+    BadRequest:
+      description: Bad request — malformed input or validation failure (e.g. invalid YYYYMM format).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid JWT Bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Authenticated but insufficient role (requires ADMIN).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Requested resource not found (e.g. liquidación, unit, interest table).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    BusinessRuleViolation:
+      description: |
+        Business rule violation. Examples:
+        - Invalid status transition (e.g. ISSUED → DRAFT)
+        - Unit has no outstanding debt
+        - Certificate exceeded issuance deadline
+        - Liquidación already issued and immutable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"

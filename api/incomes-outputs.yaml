@@ -1,0 +1,756 @@
+openapi: "3.1.0"
+info:
+  title: CESAR Incomes/Outputs API
+  version: "0.1.0"
+  description: |
+    Cash-flow module for income and output entries. Records all monetary
+    movements (rents, service fees, salaries, investments, legal expenses,
+    etc.) with append-only auditability via SHA-256 hash chains.
+
+    Phase 1 temporary output variants (`OUTPUT_SALARY_TEMP`,
+    `OUTPUT_INVESTMENT_TEMP`, `OUTPUT_LEGAL_TEMP`) auto-attach migration tags
+    and will be migrated to dedicated Phase 2 modules.
+
+servers:
+  - url: /api/v1
+    description: API v1 base
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Entries CRUD
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /incomes-outputs:
+    post:
+      summary: Create an income-output entry
+      description: |
+        Creates a new ACTIVE entry. Amount must be > 0.00 and the direction must
+        match the sub_type prefix (e.g., `INCOME` with `INCOME_RENT`). Temporary
+        output sub_types auto-attach migration tags.
+      operationId: createEntry
+      tags:
+        - Entries
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Idempotency key to prevent duplicate submissions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEntryRequest"
+      responses:
+        "201":
+          description: Entry created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeOutputResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+    get:
+      summary: List income-output entries
+      description: |
+        Returns entries filtered by consorcio, period, direction, sub_type,
+        status, date range, and tags.
+      operationId: listEntries
+      tags:
+        - Entries
+      parameters:
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+        - name: period_code
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/YYYYMM"
+        - name: direction
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/FlowDirection"
+        - name: sub_type
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/FlowSubType"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/IncomeOutputStatus"
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Inclusive start of date range.
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Inclusive end of date range.
+        - name: tags
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+          description: Filter entries containing at least one of these tags.
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: List of entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/IncomeOutputResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /incomes-outputs/{entry_id}:
+    get:
+      summary: Get an entry
+      description: Retrieve the latest version of a single entry by ID.
+      operationId: getEntry
+      tags:
+        - Entries
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Entry ID.
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+      responses:
+        "200":
+          description: Entry details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeOutputResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "500":
+          $ref: "#/components/responses/500"
+
+    put:
+      summary: Update an entry
+      description: |
+        Creates a new version of the entry (append-only). Only provided fields
+        are changed. Direction is immutable and cannot be changed via update.
+        Cannot update a CANCELLED entry.
+      operationId: updateEntry
+      tags:
+        - Entries
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Entry ID.
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncomeOutputUpdate"
+      responses:
+        "200":
+          description: Updated entry (new version).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeOutputResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /incomes-outputs/{entry_id}/cancel:
+    put:
+      summary: Cancel an entry
+      description: |
+        Cancels an entry (append-only tombstone). Creates a new version with
+        `status = CANCELLED` and `tombstone = true`. Cannot cancel an already
+        cancelled entry.
+      operationId: cancelEntry
+      tags:
+        - Entries
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Entry ID.
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+      responses:
+        "200":
+          description: Cancelled entry (new tombstone version).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeOutputResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "500":
+          $ref: "#/components/responses/500"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Financial summaries
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /incomes-outputs/summary/{period_code}:
+    get:
+      summary: Get single-period financial summary
+      description: |
+        Returns the financial summary for a specific period:
+        total income, total output, and net flow (income - output).
+        Only ACTIVE entries are included.
+      operationId: getFinancialSummary
+      tags:
+        - Summaries
+      parameters:
+        - name: period_code
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/YYYYMM"
+          description: Period code (YYYYMM).
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+      responses:
+        "200":
+          description: Financial summary for the period.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinancialSummary"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /incomes-outputs/summary:
+    get:
+      summary: Get cross-period financial summary
+      description: |
+        Returns financial summaries for a range of periods with cascading
+        opening and closing balances. Each period shows income, output, net
+        flow, opening balance, and closing balance.
+
+        Response is a map of `period_code → FinancialSummary`.
+      operationId: getCrossPeriodSummary
+      tags:
+        - Summaries
+      parameters:
+        - name: consorcio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The consorcio ID.
+        - name: start_period
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/YYYYMM"
+          description: Inclusive start period (YYYYMM).
+        - name: end_period
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/YYYYMM"
+          description: Inclusive end period (YYYYMM).
+      responses:
+        "200":
+          description: Map of period_code to financial summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  $ref: "#/components/schemas/FinancialSummary"
+                description: Period code (YYYYMM) → FinancialSummary.
+                example:
+                  "202601":
+                    total_income: { amount: "50000.00", currency: "ARS" }
+                    total_output: { amount: "120000.00", currency: "ARS" }
+                    net_flow: { amount: "-70000.00", currency: "ARS" }
+                    opening_balance: { amount: "15000.00", currency: "ARS" }
+                    closing_balance: { amount: "-55000.00", currency: "ARS" }
+        "401":
+          $ref: "#/components/responses/401"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Components
+# ═══════════════════════════════════════════════════════════════════════════════
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT obtained via `/api/v1/auth/login`. Token payload includes:
+        - `sub`: user UUID
+        - `role`: `ADMIN` or `ACCOUNTANT`
+        - `consorcio_id`: optional consorcio UUID
+
+  schemas:
+
+    # ── Reusable primitives ──────────────────────────────────────────────────
+
+    UUID:
+      type: string
+      format: uuid
+      description: UUID v4 or v7 identifier.
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          description: Decimal amount with up to 2 decimal places. Always positive for entry creation; sign in summaries depends on direction.
+          pattern: "^-?[0-9]+(\\.[0-9]{1,2})?$"
+          example: "15000.00"
+        currency:
+          type: string
+          default: "ARS"
+          example: "ARS"
+
+    YYYYMM:
+      type: string
+      pattern: "^[0-9]{6}$"
+      minLength: 6
+      maxLength: 6
+      description: Period code in YYYYMM format (e.g., "202603").
+      example: "202603"
+
+    Hash:
+      type: string
+      minLength: 64
+      maxLength: 64
+      pattern: "^[a-fA-F0-9]{64}$"
+      description: SHA-256 hex digest.
+
+    Date:
+      type: string
+      format: date
+      description: ISO 8601 date (e.g., "2026-03-15").
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339 timestamp.
+
+    # ── Enum schemas ─────────────────────────────────────────────────────────
+
+    FlowDirection:
+      type: string
+      enum: [INCOME, OUTPUT]
+      description: |
+        - `INCOME` — Money received by the consorcio.
+        - `OUTPUT` — Money paid by the consorcio.
+
+    FlowSubType:
+      type: string
+      enum:
+        - INCOME_RENT
+        - INCOME_ON_DEMAND_SERVICE
+        - INCOME_INSURANCE
+        - INCOME_OTHER
+        - OUTPUT_SALARY_TEMP
+        - OUTPUT_INVESTMENT_TEMP
+        - OUTPUT_LEGAL_TEMP
+        - OUTPUT_OTHER
+      description: |
+        Classification of the cash movement. Prefix indicates expected direction.
+
+        **Permanent incomes:**
+        - `INCOME_RENT` — Rental income.
+        - `INCOME_ON_DEMAND_SERVICE` — On-demand services.
+        - `INCOME_INSURANCE` — Insurance reimbursements.
+        - `INCOME_OTHER` — Other income.
+
+        **Temporary outputs (Phase 1 bridge, will migrate to Phase 2):**
+        - `OUTPUT_SALARY_TEMP` — Salary payments (→ Salary module).
+        - `OUTPUT_INVESTMENT_TEMP` — Investments (→ Investment module).
+        - `OUTPUT_LEGAL_TEMP` — Legal expenses (→ Legal module).
+        - `OUTPUT_OTHER` — Other outputs.
+
+    IncomeOutputStatus:
+      type: string
+      enum: [ACTIVE, CANCELLED]
+      description: |
+        Lifecycle status. All entries start as ACTIVE.
+        CANCELLED entries are excluded from financial summaries by default.
+
+    # ── Request schemas ──────────────────────────────────────────────────────
+
+    CreateEntryRequest:
+      type: object
+      required:
+        - period_code
+        - direction
+        - sub_type
+        - date
+        - amount
+        - description
+      properties:
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+        direction:
+          $ref: "#/components/schemas/FlowDirection"
+          description: Must match the sub_type prefix.
+        sub_type:
+          $ref: "#/components/schemas/FlowSubType"
+        date:
+          $ref: "#/components/schemas/Date"
+          description: Date of the cash movement (must be within period range).
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Always positive; sign is determined by direction (I1).
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Human-readable description (non-empty).
+          example: "Alquiler SUM marzo"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+          description: Optional if present in JWT token.
+        invoice_id:
+          $ref: "#/components/schemas/UUID"
+          description: Optional link to an invoice.
+        recibo_id:
+          $ref: "#/components/schemas/UUID"
+          description: Optional link to a receipt.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 100
+          description: Optional tags for filtering/migration tracking.
+
+    IncomeOutputUpdate:
+      type: object
+      description: |
+        Partial update. Only provided fields are changed. Direction is immutable
+        (not a field on this struct). An empty update (all fields omitted) is a no-op.
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: New amount (must be > 0.00 if provided).
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        date:
+          $ref: "#/components/schemas/Date"
+        invoice_id:
+          oneOf:
+            - $ref: "#/components/schemas/UUID"
+            - type: "null"
+          description: Set to a new invoice ID, or `null` to unlink.
+        recibo_id:
+          oneOf:
+            - $ref: "#/components/schemas/UUID"
+            - type: "null"
+          description: Set to a new recibo ID, or `null` to unlink.
+        tags:
+          type: array
+          items:
+            type: string
+        sub_type:
+          $ref: "#/components/schemas/FlowSubType"
+          description: Must match the entry's direction.
+
+    # ── Response schemas ─────────────────────────────────────────────────────
+
+    IncomeOutputResponse:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - period_code
+        - direction
+        - sub_type
+        - date
+        - amount
+        - description
+        - tags
+        - status
+        - hash
+        - version
+        - created_at
+        - created_by
+        - tombstone
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          type: string
+          description: YYYYMM period code.
+        direction:
+          $ref: "#/components/schemas/FlowDirection"
+        sub_type:
+          $ref: "#/components/schemas/FlowSubType"
+        date:
+          $ref: "#/components/schemas/Date"
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Always positive; sign is determined by direction.
+        description:
+          type: string
+        invoice_id:
+          $ref: "#/components/schemas/UUID"
+        recibo_id:
+          $ref: "#/components/schemas/UUID"
+        tags:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: "#/components/schemas/IncomeOutputStatus"
+        hash:
+          $ref: "#/components/schemas/Hash"
+          description: SHA-256 hash of this version (append-only hash chain).
+        version:
+          type: integer
+          minimum: 1
+          description: Monotonically increasing version number.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by:
+          $ref: "#/components/schemas/UUID"
+        tombstone:
+          type: boolean
+          description: True if this version is a cancellation tombstone.
+
+    FinancialSummary:
+      type: object
+      required:
+        - total_income
+        - total_output
+        - net_flow
+      properties:
+        total_income:
+          $ref: "#/components/schemas/Money"
+          description: Total income across the selected scope (ACTIVE only).
+        total_output:
+          $ref: "#/components/schemas/Money"
+          description: Total output across the selected scope (ACTIVE only).
+        net_flow:
+          $ref: "#/components/schemas/Money"
+          description: total_income - total_output.
+        opening_balance:
+          $ref: "#/components/schemas/Money"
+          description: Balance carried forward from the previous period (cross-period only).
+        closing_balance:
+          $ref: "#/components/schemas/Money"
+          description: opening_balance + net_flow (cross-period only).
+
+    # ── Error response ───────────────────────────────────────────────────────
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code.
+            message:
+              type: string
+              description: Human-readable error description.
+            details:
+              type: array
+              items:
+                type: string
+              description: Optional array of detail strings.
+
+  responses:
+    "400":
+      description: Bad request (malformed payload).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Invalid request body"
+
+    "401":
+      description: Unauthorized (missing or invalid JWT).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "UNAUTHORIZED"
+              message: "Authentication required"
+
+    "403":
+      description: Forbidden (insufficient role, ADMIN required).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "FORBIDDEN"
+              message: "Insufficient permissions"
+
+    "404":
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "NOT_FOUND"
+              message: "Entry not found"
+
+    "409":
+      description: Conflict (already cancelled, period archived/closed).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "CONFLICT"
+              message: "Entry is already CANCELLED"
+
+    "422":
+      description: Unprocessable entity (validation or business rule).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Amount must be greater than zero"
+
+    "500":
+      description: Internal server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "INTERNAL_ERROR"
+              message: "An unexpected error occurred"

@@ -1,0 +1,1027 @@
+openapi: "3.1.0"
+info:
+  title: CESAR Expenses API
+  version: "0.1.0"
+  description: |
+    Expense management module. Handles CRUD for expenses, concepts, categories,
+    and providers. All expense mutating operations are append-only with SHA-256
+    hash-chain auditability.
+
+servers:
+  - url: /api/v1
+    description: API v1 base
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Expenses
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /expenses:
+    post:
+      summary: Create an expense
+      description: |
+        Creates one or more expense entries. For multi-term expenses (`total_terms > 1`),
+        returns one entry per term. `ORDINARIA` expenses are auto-approved;
+        `EXTRAORDINARIA` expenses start in `PENDING` status.
+      operationId: createExpense
+      tags:
+        - Expenses
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Idempotency key to prevent duplicate submissions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateExpenseRequest"
+      responses:
+        "201":
+          description: Expense(s) created successfully.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpenseResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+    get:
+      summary: List expenses
+      description: |
+        Returns expenses filtered by optional query parameters. Only returns the
+        latest version of each expense. Tombstone entries are excluded unless
+        `include_deleted=true`.
+      operationId: listExpenses
+      tags:
+        - Expenses
+      parameters:
+        - name: consorcio_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: period_code
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[0-9]{6}$"
+            description: YYYYMM format.
+        - name: category_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: concept_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: provider_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ORDINARIA, EXTRAORDINARIA]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED]
+        - name: include_deleted
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Paginated list of expenses.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpenseResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/{id}/versions:
+    get:
+      summary: Get expense version history
+      description: |
+        Returns all versions of an expense in ascending version order, forming
+        the complete hash-chain audit trail.
+      operationId: getExpenseVersions
+      tags:
+        - Expenses
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Expense logical ID.
+      responses:
+        "200":
+          description: List of all expense versions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpenseResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/{id}/tombstone:
+    put:
+      summary: Tombstone (soft-delete) an expense
+      description: |
+        Logically deletes an expense by creating a new version with `tombstone=true`.
+        Cannot tombstone an already deleted expense.
+      operationId: tombstoneExpense
+      tags:
+        - Expenses
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Expense logical ID.
+      responses:
+        "200":
+          description: Tombstoned expense version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpenseResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/{id}/approve:
+    put:
+      summary: Approve an extraordinary expense
+      description: |
+        Transitions a `PENDING` extraordinary expense to `APPROVED`. Only
+        applicable to expenses of type `EXTRAORDINARIA`.
+      operationId: approveExpense
+      tags:
+        - Expenses
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Expense logical ID.
+      responses:
+        "200":
+          description: Approved expense.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpenseResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/{id}/reject:
+    put:
+      summary: Reject an extraordinary expense
+      description: |
+        Transitions a `PENDING` extraordinary expense to `REJECTED`. Only
+        applicable to expenses of type `EXTRAORDINARIA`.
+      operationId: rejectExpense
+      tags:
+        - Expenses
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Expense logical ID.
+      responses:
+        "200":
+          description: Rejected expense.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpenseResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Concepts
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /expenses/concepts:
+    post:
+      summary: Create a concept
+      description: Create a new expense concept under a concept group.
+      operationId: createConcept
+      tags:
+        - Concepts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConceptRequest"
+      responses:
+        "201":
+          description: Concept created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConceptResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+    get:
+      summary: List all concepts
+      description: Returns all concepts across all groups.
+      operationId: listConcepts
+      tags:
+        - Concepts
+      responses:
+        "200":
+          description: List of concepts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConceptResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/concepts/{group}:
+    get:
+      summary: List concepts by group
+      description: Returns concepts filtered by their group.
+      operationId: listConceptsByGroup
+      tags:
+        - Concepts
+      parameters:
+        - name: group
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - SERVICIOS
+              - MANTENIMIENTO
+              - PERSONAL
+              - IMPUESTOS
+              - SEGUROS
+              - OTROS
+          description: Concept group name (SCREAMING_SNAKE_CASE).
+      responses:
+        "200":
+          description: List of concepts in the group.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConceptResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Categories
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /expenses/categories:
+    post:
+      summary: Create a category
+      description: Create a new expense category with an optional default concept.
+      operationId: createCategory
+      tags:
+        - Categories
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+      responses:
+        "201":
+          description: Category created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+    get:
+      summary: List all categories
+      description: Returns all expense categories.
+      operationId: listCategories
+      tags:
+        - Categories
+      responses:
+        "200":
+          description: List of categories.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CategoryResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "500":
+          $ref: "#/components/responses/500"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Providers
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /expenses/providers:
+    post:
+      summary: Register a provider
+      description: Register a new provider (individual or company) with CUIT validation.
+      operationId: registerProvider
+      tags:
+        - Providers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterProviderRequest"
+      responses:
+        "201":
+          description: Provider registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "409":
+          $ref: "#/components/responses/409"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+    get:
+      summary: List all providers
+      description: Returns all registered providers (tombstoned included).
+      operationId: listProviders
+      tags:
+        - Providers
+      responses:
+        "200":
+          description: List of providers.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProviderResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/providers/{id}:
+    put:
+      summary: Update a provider
+      description: |
+        Partially updates a provider's name, IVA condition, provider type,
+        or contact details. Use `null` for `contact_email` or `contact_phone`
+        to explicitly clear them.
+      operationId: updateProvider
+      tags:
+        - Providers
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Provider ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProviderRequest"
+      responses:
+        "200":
+          description: Updated provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderResponse"
+        "400":
+          $ref: "#/components/responses/400"
+        "401":
+          $ref: "#/components/responses/401"
+        "404":
+          $ref: "#/components/responses/404"
+        "422":
+          $ref: "#/components/responses/422"
+        "500":
+          $ref: "#/components/responses/500"
+
+  /expenses/providers/{id}/tombstone:
+    put:
+      summary: Tombstone a provider
+      description: |
+        Soft-deletes a provider. Fails with 409 if any expense still references
+        this provider.
+      operationId: tombstoneProvider
+      tags:
+        - Providers
+      security:
+        - bearerAuth: [ADMIN]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Provider ID.
+      responses:
+        "200":
+          description: Tombstoned provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderResponse"
+        "401":
+          $ref: "#/components/responses/401"
+        "403":
+          $ref: "#/components/responses/403"
+        "404":
+          $ref: "#/components/responses/404"
+        "409":
+          $ref: "#/components/responses/409"
+        "500":
+          $ref: "#/components/responses/500"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Components
+# ═══════════════════════════════════════════════════════════════════════════════
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT obtained via `/api/v1/auth/login`. Token payload includes:
+        - `sub`: user UUID
+        - `role`: `ADMIN` or `ACCOUNTANT`
+        - `consorcio_id`: optional consorcio UUID
+
+  schemas:
+
+    # ── Reusable primitives ──────────────────────────────────────────────────
+
+    UUID:
+      type: string
+      format: uuid
+      description: UUID v4 or v7 identifier.
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          description: Decimal amount with up to 2 decimal places.
+          pattern: "^-?[0-9]+(\\.[0-9]{1,2})?$"
+          example: "15300.50"
+        currency:
+          type: string
+          default: "ARS"
+          example: "ARS"
+
+    YYYYMM:
+      type: string
+      pattern: "^[0-9]{6}$"
+      minLength: 6
+      maxLength: 6
+      description: Period code in YYYYMM format (e.g., "202601").
+      example: "202601"
+
+    Hash:
+      type: string
+      minLength: 64
+      maxLength: 64
+      pattern: "^[a-fA-F0-9]{64}$"
+      description: SHA-256 hex digest (64 characters).
+
+    # ── Enum schemas ─────────────────────────────────────────────────────────
+
+    ExpenseType:
+      type: string
+      enum: [ORDINARIA, EXTRAORDINARIA]
+
+    ApprovalStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+
+    ConceptGroup:
+      type: string
+      enum:
+        - SERVICIOS
+        - MANTENIMIENTO
+        - PERSONAL
+        - IMPUESTOS
+        - SEGUROS
+        - OTROS
+
+    ProviderType:
+      type: string
+      enum: [INDIVIDUAL, COMPANY]
+
+    IvaCondition:
+      type: string
+      enum: [RI, EXENTO, MONOTRIBUTISTA, CF]
+      description: |
+        AFIP IVA conditions:
+        - `RI` — Responsable Inscripto
+        - `EXENTO` — Exento
+        - `MONOTRIBUTISTA` — Monotributista
+        - `CF` — Consumidor Final
+
+    # ── Request schemas ──────────────────────────────────────────────────────
+
+    CreateExpenseRequest:
+      type: object
+      required:
+        - consorcio_id
+        - period_code
+        - category_id
+        - concept_id
+        - item
+        - provider_id
+        - cost
+        - expense_type
+      properties:
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+          description: The consorcio this expense belongs to.
+        period_code:
+          $ref: "#/components/schemas/YYYYMM"
+        category_id:
+          $ref: "#/components/schemas/UUID"
+        concept_id:
+          $ref: "#/components/schemas/UUID"
+        item:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Human-readable description of the expense item.
+          example: "Factura de luz enero"
+        total_terms:
+          type: integer
+          minimum: 1
+          maximum: 120
+          default: 1
+          description: Number of installments (multi-term expense).
+        provider_id:
+          $ref: "#/components/schemas/UUID"
+        invoice_id:
+          $ref: "#/components/schemas/UUID"
+          description: Optional link to an invoice.
+        cost:
+          $ref: "#/components/schemas/Money"
+        expense_type:
+          $ref: "#/components/schemas/ExpenseType"
+
+    CreateConceptRequest:
+      type: object
+      required: [name, group]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Concept name (non-empty, trimmed on creation).
+          example: "Luz"
+        group:
+          $ref: "#/components/schemas/ConceptGroup"
+
+    CreateCategoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Category name (non-empty).
+          example: "Servicios Públicos"
+        default_concept_id:
+          $ref: "#/components/schemas/UUID"
+          description: Optional default concept for this category.
+
+    RegisterProviderRequest:
+      type: object
+      required:
+        - cuit
+        - name
+        - iva_condition
+        - provider_type
+      properties:
+        cuit:
+          type: string
+          minLength: 11
+          maxLength: 11
+          pattern: "^[0-9]{11}$"
+          description: CUIT (11 digits, validated with checksum).
+          example: "30546782197"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Provider name or business name.
+          example: "EDENOR S.A."
+        iva_condition:
+          $ref: "#/components/schemas/IvaCondition"
+        provider_type:
+          $ref: "#/components/schemas/ProviderType"
+        contact_email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Optional contact email.
+          example: "facturas@edenor.com.ar"
+        contact_phone:
+          type: string
+          maxLength: 50
+          description: Optional contact phone number.
+
+    UpdateProviderRequest:
+      type: object
+      description: |
+        Partial provider update. Only provided fields are changed.
+        Use `null` for `contact_email` or `contact_phone` to clear them.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 300
+        iva_condition:
+          $ref: "#/components/schemas/IvaCondition"
+        provider_type:
+          $ref: "#/components/schemas/ProviderType"
+        contact_email:
+          oneOf:
+            - type: string
+              format: email
+              maxLength: 254
+            - type: "null"
+          description: Set to a new email, or `null` to clear.
+        contact_phone:
+          oneOf:
+            - type: string
+              maxLength: 50
+            - type: "null"
+          description: Set to a new phone, or `null` to clear.
+
+    # ── Response schemas ─────────────────────────────────────────────────────
+
+    ExpenseResponse:
+      type: object
+      required:
+        - id
+        - consorcio_id
+        - period_code
+        - category_id
+        - concept_id
+        - item
+        - term
+        - total_terms
+        - provider_id
+        - cost
+        - expense_type
+        - approval_status
+        - hash
+        - version
+        - created_at
+        - created_by
+        - tombstone
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        consorcio_id:
+          $ref: "#/components/schemas/UUID"
+        period_code:
+          type: string
+          description: YYYYMM period code.
+        category_id:
+          $ref: "#/components/schemas/UUID"
+        concept_id:
+          $ref: "#/components/schemas/UUID"
+        item:
+          type: string
+        term:
+          type: integer
+          minimum: 1
+          description: Current installment number (1-indexed).
+        total_terms:
+          type: integer
+          minimum: 1
+        provider_id:
+          $ref: "#/components/schemas/UUID"
+        invoice_id:
+          $ref: "#/components/schemas/UUID"
+        cost:
+          $ref: "#/components/schemas/Money"
+        expense_type:
+          $ref: "#/components/schemas/ExpenseType"
+        approval_status:
+          $ref: "#/components/schemas/ApprovalStatus"
+        hash:
+          $ref: "#/components/schemas/Hash"
+          description: SHA-256 hash of this version (part of the append-only hash chain).
+        version:
+          type: integer
+          minimum: 0
+          description: Monotonically increasing version number.
+        created_at:
+          type: string
+          format: date-time
+          description: RFC 3339 creation timestamp.
+        created_by:
+          $ref: "#/components/schemas/UUID"
+        tombstone:
+          type: boolean
+          description: True if this version is a soft-delete tombstone.
+
+    ConceptResponse:
+      type: object
+      required: [id, name, group]
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        name:
+          type: string
+        group:
+          $ref: "#/components/schemas/ConceptGroup"
+
+    CategoryResponse:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        name:
+          type: string
+        default_concept_id:
+          $ref: "#/components/schemas/UUID"
+
+    ProviderResponse:
+      type: object
+      required:
+        - id
+        - cuit
+        - name
+        - iva_condition
+        - provider_type
+        - tombstone
+        - created_at
+        - updated_at
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        cuit:
+          type: string
+          description: 11-digit CUIT.
+        name:
+          type: string
+        iva_condition:
+          $ref: "#/components/schemas/IvaCondition"
+        provider_type:
+          $ref: "#/components/schemas/ProviderType"
+        contact_email:
+          type: string
+          format: email
+        contact_phone:
+          type: string
+        tombstone:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    # ── Error response ───────────────────────────────────────────────────────
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code.
+            message:
+              type: string
+              description: Human-readable error description.
+            details:
+              type: array
+              items:
+                type: string
+              description: Optional array of detail strings.
+
+  responses:
+    "400":
+      description: Bad request (malformed payload).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "VALIDATION_ERROR"
+              message: "Invalid request body"
+
+    "401":
+      description: Unauthorized (missing or invalid JWT).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "UNAUTHORIZED"
+              message: "Authentication required"
+
+    "403":
+      description: Forbidden (insufficient role).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "FORBIDDEN"
+              message: "Insufficient permissions"
+
+    "404":
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "NOT_FOUND"
+              message: "Expense not found: ..."
+
+    "409":
+      description: Conflict (duplicate, already deleted, period closed).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "CONFLICT"
+              message: "Expense is already deleted"
+
+    "422":
+      description: Unprocessable entity (validation or business rule).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "VALIDATION_ERROR"
+              message: "cost must be greater than 0.00"
+
+    "500":
+      description: Internal server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: "INTERNAL_ERROR"
+              message: "An unexpected error occurred"
