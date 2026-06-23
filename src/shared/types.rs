@@ -64,10 +64,21 @@ pub enum CUITError {
     InvalidChecksum,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Money {
     pub amount: Decimal,
+    #[serde(default = "default_currency")]
     pub currency: String,
+}
+
+fn default_currency() -> String {
+    "ARS".to_string()
+}
+
+impl Default for Money {
+    fn default() -> Self {
+        Self::zero()
+    }
 }
 
 impl Money {
