@@ -77,6 +77,16 @@ impl<R: IncomeOutputRepository> IncomeOutputService<R> {
         Ok(self.repo.update_version(&existing, &new_version).await?)
     }
 
+    /// Retrieves a single income-output entry by id.
+    #[tracing::instrument(skip(self))]
+    pub async fn get_entry(
+        &self,
+        consorcio_id: EntityId,
+        entry_id: EntityId,
+    ) -> Result<IncomeOutput, AppError> {
+        Ok(self.repo.get(consorcio_id, entry_id).await?)
+    }
+
     /// Cancels an income-output entry (append-only tombstone).
     ///
     /// Loads the current version, creates a new version with `tombstone = true`

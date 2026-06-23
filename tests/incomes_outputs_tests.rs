@@ -1096,6 +1096,7 @@ fn list_filters_serde_roundtrip() {
         status: Some(IncomeOutputStatus::Active),
         include_tombstones: false,
         periods: None,
+        tags: None,
     };
     let json = serde_json::to_string(&filters).unwrap();
     let parsed: ListFilters = serde_json::from_str(&json).unwrap();

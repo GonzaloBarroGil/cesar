@@ -11,11 +11,11 @@ use uuid::Uuid;
 // ExpenseService
 // ────────────────────────────────────────────────────────────
 
-pub struct ExpenseService<R> {
+pub struct ExpenseService<R: ?Sized> {
     repo: Arc<R>,
 }
 
-impl<R: ExpenseRepository> ExpenseService<R> {
+impl<R: ExpenseRepository + ?Sized> ExpenseService<R> {
     pub fn new(repo: Arc<R>) -> Self {
         Self { repo }
     }
@@ -144,11 +144,11 @@ impl<R: ExpenseRepository> ExpenseService<R> {
 // ConceptService
 // ────────────────────────────────────────────────────────────
 
-pub struct ConceptService<R> {
+pub struct ConceptService<R: ?Sized> {
     repo: Arc<R>,
 }
 
-impl<R: ConceptRepository> ConceptService<R> {
+impl<R: ConceptRepository + ?Sized> ConceptService<R> {
     pub fn new(repo: Arc<R>) -> Self {
         Self { repo }
     }
@@ -197,11 +197,11 @@ impl<R: ConceptRepository> ConceptService<R> {
 // CategoryService
 // ────────────────────────────────────────────────────────────
 
-pub struct CategoryService<R> {
+pub struct CategoryService<R: ?Sized> {
     repo: Arc<R>,
 }
 
-impl<R: CategoryRepository> CategoryService<R> {
+impl<R: CategoryRepository + ?Sized> CategoryService<R> {
     pub fn new(repo: Arc<R>) -> Self {
         Self { repo }
     }
@@ -242,11 +242,11 @@ impl<R: CategoryRepository> CategoryService<R> {
 // ProviderService
 // ────────────────────────────────────────────────────────────
 
-pub struct ProviderService<R> {
+pub struct ProviderService<R: ?Sized> {
     repo: Arc<R>,
 }
 
-impl<R: ProviderRepository> ProviderService<R> {
+impl<R: ProviderRepository + ?Sized> ProviderService<R> {
     pub fn new(repo: Arc<R>) -> Self {
         Self { repo }
     }

@@ -181,6 +181,10 @@ pub struct ListFilters {
     /// When `true`, includes tombstoned (CANCELLED) entries that would otherwise be excluded.
     #[serde(default)]
     pub include_tombstones: bool,
+
+    /// Filter entries that contain at least one of these tags.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
 }
 
 impl ListFilters {

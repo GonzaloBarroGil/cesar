@@ -4,6 +4,10 @@ use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tower_http::request_id::{MakeRequestUuid, SetRequestIdLayer};
 
+use cesar::consorcio;
+use cesar::expenses;
+use cesar::incomes_outputs;
+use cesar::invoices;
 use cesar::shared::{
     auth_handlers, health, middleware, telemetry,
     state::AppState,
@@ -16,7 +20,15 @@ async fn main() {
 
     tracing::info!("Starting CESAR v{}", env!("CARGO_PKG_VERSION"));
 
-    let state = AppState::new().await.expect("Failed to initialize app state");
+    // FIXME: Wire real services and repositories
+    let state = AppState::new(
+        todo!("Wire real LiquidacionService"),
+        todo!("Wire real CertificadoDeudaService"),
+        todo!("Wire real LiquidacionRepository"),
+        todo!("Wire real CertificadoDeudaRepository"),
+    )
+    .await
+    .expect("Failed to initialize app state");
 
     sqlx::migrate!()
         .run(&state.db)
@@ -33,9 +45,22 @@ async fn main() {
         .route("/api/v1/auth/me", get(auth_handlers::me))
         .route_layer(axum_middleware::from_fn(middleware::auth_middleware));
 
+    let consorcio_routes = consorcio::handler::routes();
+    let expenses_routes = expenses::handler::router();
+    let invoices_routes = invoices::handler::router();
+    let incomes_routes = incomes_outputs::handler::router();
+
+    let debt_routes = cesar::debt::router()
+        .route_layer(axum_middleware::from_fn(middleware::auth_middleware));
+
     let app = Router::new()
         .merge(public_routes)
         .merge(protected_routes)
+        .merge(consorcio_routes)
+        .merge(expenses_routes)
+        .merge(invoices_routes)
+        .merge(incomes_routes)
+        .nest("/api/v1/debt", debt_routes)
         .layer(axum_middleware::from_fn_with_state(
             state.clone(),
             middleware::idempotency_middleware,
