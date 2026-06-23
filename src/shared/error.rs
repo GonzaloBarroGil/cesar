@@ -1,6 +1,8 @@
 use axum::{http::StatusCode, response::IntoResponse, Json};
 use serde::Serialize;
 
+use crate::shared::types::{CUITError, PercentageError, YYYYMMError};
+
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("Not found: {0}")]
@@ -29,6 +31,24 @@ pub enum AppError {
 
     #[error("Idempotency key conflict")]
     IdempotencyConflict,
+}
+
+impl From<CUITError> for AppError {
+    fn from(err: CUITError) -> Self {
+        AppError::Validation(err.to_string())
+    }
+}
+
+impl From<PercentageError> for AppError {
+    fn from(err: PercentageError) -> Self {
+        AppError::Validation(err.to_string())
+    }
+}
+
+impl From<YYYYMMError> for AppError {
+    fn from(err: YYYYMMError) -> Self {
+        AppError::Validation(err.to_string())
+    }
 }
 
 #[derive(Debug, Serialize)]

@@ -7,7 +7,8 @@ use std::fmt;
 
 use crate::shared::error::AppError;
 use crate::shared::types::{
-    CUIT, EntityId, IvaCondition, Money, Percentage, TaxId, Timestamp, YYYYMM,
+    CUIT, CUITError, EntityId, IvaCondition, Money, Percentage, PercentageError, TaxId,
+    Timestamp, YYYYMM, YYYYMMError,
 };
 
 // ─── Value Objects ───────────────────────────────────────────────────────
@@ -806,6 +807,24 @@ pub enum ConsorcioError {
 
     #[error("{0}")]
     Validation(String),
+}
+
+impl From<CUITError> for ConsorcioError {
+    fn from(err: CUITError) -> Self {
+        ConsorcioError::Validation(err.to_string())
+    }
+}
+
+impl From<PercentageError> for ConsorcioError {
+    fn from(err: PercentageError) -> Self {
+        ConsorcioError::Validation(err.to_string())
+    }
+}
+
+impl From<YYYYMMError> for ConsorcioError {
+    fn from(err: YYYYMMError) -> Self {
+        ConsorcioError::Validation(err.to_string())
+    }
 }
 
 impl From<ConsorcioError> for AppError {
