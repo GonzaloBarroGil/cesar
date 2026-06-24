@@ -211,3 +211,10 @@ Feature: Payment Reversal
       | payment_date | 2026-06-15 |
     Then the payment is rejected
     And the error code is "INVALID_INITIAL_STATUS"
+
+  @validation
+  Scenario: Reject reversal with empty reason
+    Given an existing ACTIVE payment "PAY-REV-EMPTY-001"
+    When I attempt to reverse the payment with reason ""
+    Then the reversal is rejected
+    And the error message contains "reason must not be empty"

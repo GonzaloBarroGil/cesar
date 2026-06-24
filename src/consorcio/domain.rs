@@ -232,6 +232,13 @@ impl fmt::Display for PeriodStatus {
 
 // ─── Exemption (value in UnidadFuncional aggregate) ────────────────────
 
+/// Partial or total exemption from specific expense groups per CCC Art. 2049.
+///
+/// **CCC Art. 2049 "no defense" rule:** Expensas cannot be refused for any
+/// reason other than a valid, configured exemption. The absence of an
+/// exemption entry for a given expense group means the unit must pay its
+/// full share. This invariant is enforced at the service layer during
+/// prorrateo calculation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Exemption {
     pub expense_group: String,

@@ -300,3 +300,27 @@ Feature: Payment Creation
       | payment_date | 2026-06-15 |
     Then the payment is rejected
     And the error code is "INVALID_PAYMENT_METHOD"
+
+  @boundary
+  Scenario: Accept payment with maximum reasonable amount
+    When I register a payment with:
+      | field        | value              |
+      | unit         | UF-1A              |
+      | period       | 202601             |
+      | amount       | 99999999.99        |
+      | method       | TRANSFER           |
+      | payment_date | 2026-06-15         |
+    Then the payment is registered successfully
+    And the payment amount is 99999999.99
+
+  @boundary
+  Scenario: Accept payment with minimum positive amount
+    When I register a payment with:
+      | field        | value      |
+      | unit         | UF-1A      |
+      | period       | 202601     |
+      | amount       | 0.01       |
+      | method       | TRANSFER   |
+      | payment_date | 2026-06-15 |
+    Then the payment is registered successfully
+    And the payment amount is 0.01

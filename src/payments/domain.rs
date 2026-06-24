@@ -311,6 +311,10 @@ impl Payment {
             return Err(PaymentError::PaymentAlreadyReversed(self.id));
         }
 
+        if reason.trim().is_empty() {
+            return Err(PaymentError::EmptyReversalReason);
+        }
+
         let status = PaymentStatus::Reversed;
         let version: u32 = 1;
         let tombstone = false;
@@ -424,6 +428,9 @@ pub enum PaymentError {
     /// I1: Payment amount must be > 0.00.
     #[error("Invalid amount: {0}")]
     InvalidAmount(String),
+
+    #[error("Reversal reason must not be empty")]
+    EmptyReversalReason,
 
     /// I9: Payment date cannot be in the future.
     #[error("Payment date cannot be in the future (payment_date={payment_date}, today={today})")]

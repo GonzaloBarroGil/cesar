@@ -186,3 +186,14 @@ enum InvoiceEvent {
 - Recibo linked to invoice/liquidación
 - Sequential numbering per punto_venta
 - Status change (ACTIVA → ANULADA) preserves history
+
+### 7. Presentation Requirements
+
+- **RG 5614/2024 — IVA Contenido label:** The PDF representation and any digital
+  rendering of the invoice MUST include a visible label `"IVA Contenido"` with
+  the computed `iva_contenido` amount, referencing RG 5614/2024. This is a
+  presentation-layer requirement; the domain model already computes and stores
+  `iva_contenido` on every invoice.
+
+- **RG 4892/2020 — QR code:** All invoice representations must include a QR code
+  linking to the invoice's ARCA web verification page.

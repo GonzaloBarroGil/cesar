@@ -687,3 +687,25 @@ Feature: Income/Output CRUD Operations
     When migration tags are applied to the entry
     Then a domain event "EntryTagged" is published
     And the event contains the entry_id and the applied tags
+
+  @idempotency
+  Scenario: Concurrent cancellation requests produce same result
+    Given an existing ACTIVE income entry "IO-CONC-CANCEL-001" in period "202603"
+    When the same entry is cancelled twice concurrently
+    Then the first cancellation succeeds
+    And the second cancellation returns the already-cancelled entry without error
+
+  @domain-rule
+  Scenario: Update with all None fields is a no-op
+    Given an existing ACTIVE output entry "IO-NOOP-001" in period "202603"
+    When the entry is updated with no changed fields
+    Then the update succeeds
+    And the entry version is unchanged
+    And the entry hash is unchanged
+
+  @boundary
+  Scenario: Migration tags persist across fiscal year boundary transitions
+    Given an existing ACTIVE output entry "IO-MIG-BOUNDARY-001" in period "202612"
+    And the entry has migration tag "MIGRATE_TO_SALARY_MODULE"
+    When the consorcio transitions to a new fiscal year
+    Then the migration tag is preserved on the entry
