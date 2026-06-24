@@ -584,6 +584,7 @@ pub struct Period {
     pub due_date: NaiveDate,
     pub status: PeriodStatus,
     pub closed_at: Option<Timestamp>,
+    pub cuentas_rendidas_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -618,6 +619,7 @@ impl Period {
             due_date,
             status: PeriodStatus::Open,
             closed_at: None,
+            cuentas_rendidas_at: None,
             created_at: now,
             updated_at: now,
         })
@@ -661,6 +663,28 @@ impl Period {
             return Err(ConsorcioError::ArchivedPeriodImmutable);
         }
         Ok(())
+    }
+
+    /// Mark the period's accounts as rendered (CCC Art. 2067(e): 60-day deadline).
+    pub fn rendir_cuentas(mut self, now: Timestamp) -> Self {
+        self.cuentas_rendidas_at = Some(now);
+        self.updated_at = now;
+        self
+    }
+
+    /// Check if the rendering deadline has been missed (CCC Art. 2067(e)).
+    /// Returns true if the period is closed, accounts not rendered, and more than
+    /// 60 days have elapsed since closing.
+    pub fn is_rendicion_overdue(&self, today: NaiveDate) -> bool {
+        if self.cuentas_rendidas_at.is_some() {
+            return false;
+        }
+        if let Some(closed_at) = self.closed_at {
+            let deadline = closed_at.date_naive()
+                + chrono::Duration::days(60);
+            return today > deadline;
+        }
+        false
     }
 }
 
@@ -714,6 +738,300 @@ pub struct PropietarioRegistered {
     pub name: String,
     pub iva_condition: IvaCondition,
     pub timestamp: Timestamp,
+}
+
+// ─── Governance Entities ──────────────────────────────────────────────────
+
+/// Reglamento de Propiedad Horizontal (CCC Art. 2056).
+/// Specifies percentages, communal spaces, and by-laws for the consorcio.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Reglamento {
+    pub id: EntityId,
+    pub consorcio_id: EntityId,
+    pub escritura_numero: String,
+    pub fecha_escritura: chrono::NaiveDate,
+    pub escribano: String,
+    pub registro: String,
+    pub fecha_inscripcion: chrono::NaiveDate,
+}
+
+impl Reglamento {
+    pub fn new(
+        id: EntityId,
+        consorcio_id: EntityId,
+        escritura_numero: String,
+        fecha_escritura: chrono::NaiveDate,
+        escribano: String,
+        registro: String,
+        fecha_inscripcion: chrono::NaiveDate,
+    ) -> Result<Self, ConsorcioError> {
+        if escritura_numero.trim().is_empty() {
+            return Err(ConsorcioError::FieldRequired("escritura_numero".into()));
+        }
+        if escribano.trim().is_empty() {
+            return Err(ConsorcioError::FieldRequired("escribano".into()));
+        }
+        if fecha_inscripcion < fecha_escritura {
+            return Err(ConsorcioError::InvalidPeriodDates {
+                reason: "inscripción date must be after escritura date".into(),
+            });
+        }
+        Ok(Self {
+            id,
+            consorcio_id,
+            escritura_numero,
+            fecha_escritura,
+            escribano,
+            registro,
+            fecha_inscripcion,
+        })
+    }
+}
+
+/// Reglamento modification proposal requiring 2/3 majority (CCC Art. 2057).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReglamentoModification {
+    pub id: EntityId,
+    pub consorcio_id: EntityId,
+    pub reglamento_id: EntityId,
+    pub proposed_changes: String,
+    pub votes_for: u32,
+    pub total_units: u32,
+    pub approved: bool,
+    pub created_at: Timestamp,
+}
+
+impl ReglamentoModification {
+    pub fn new(
+        id: EntityId,
+        consorcio_id: EntityId,
+        reglamento_id: EntityId,
+        proposed_changes: String,
+        votes_for: u32,
+        total_units: u32,
+    ) -> Result<Self, ConsorcioError> {
+        if total_units == 0 {
+            return Err(ConsorcioError::BusinessRule(
+                "total_units must be greater than zero".into(),
+            ));
+        }
+        // 2/3 majority check: votes_for >= 2/3 of total_units
+        let required = (total_units * 2 + (3 - 1)) / 3;
+        let approved = votes_for >= required;
+        if votes_for > total_units {
+            return Err(ConsorcioError::BusinessRule(
+                "votes_for cannot exceed total_units".into(),
+            ));
+        }
+        Ok(Self {
+            id,
+            consorcio_id,
+            reglamento_id,
+            proposed_changes,
+            votes_for,
+            total_units,
+            approved,
+            created_at: chrono::Utc::now(),
+        })
+    }
+}
+
+/// Administrator change event — 15-business-day transfer obligation (CCC Art. 2067(j)).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AdminChange {
+    pub id: EntityId,
+    pub consorcio_id: EntityId,
+    pub previous_admin: String,
+    pub new_admin: String,
+    pub change_date: chrono::NaiveDate,
+    pub transfer_deadline: chrono::NaiveDate,
+    pub transfer_completed_at: Option<Timestamp>,
+}
+
+impl AdminChange {
+    pub fn new(
+        id: EntityId,
+        consorcio_id: EntityId,
+        previous_admin: String,
+        new_admin: String,
+        change_date: chrono::NaiveDate,
+    ) -> Result<Self, ConsorcioError> {
+        if previous_admin.trim().is_empty() || new_admin.trim().is_empty() {
+            return Err(ConsorcioError::FieldRequired("admin names".into()));
+        }
+        Ok(Self {
+            id,
+            consorcio_id,
+            previous_admin,
+            new_admin,
+            change_date,
+            transfer_deadline: compute_business_days_after(change_date, 15),
+            transfer_completed_at: None,
+        })
+    }
+
+    /// Complete the transfer of documents and assets.
+    pub fn complete_transfer(mut self, now: Timestamp) -> Self {
+        self.transfer_completed_at = Some(now);
+        self
+    }
+
+    /// Returns true if the transfer deadline has been missed.
+    pub fn is_overdue(&self, today: chrono::NaiveDate) -> bool {
+        self.transfer_completed_at.is_none() && today > self.transfer_deadline
+    }
+}
+
+/// Certificate request tracking — 3-business-day response SLA (CCC Art. 2067(l)).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CertificateRequest {
+    pub id: EntityId,
+    pub consorcio_id: EntityId,
+    pub unit_id: EntityId,
+    pub requested_at: chrono::NaiveDate,
+    pub response_due: chrono::NaiveDate,
+    pub responded_at: Option<Timestamp>,
+    pub certificado_id: Option<EntityId>,
+}
+
+impl CertificateRequest {
+    pub fn new(
+        id: EntityId,
+        consorcio_id: EntityId,
+        unit_id: EntityId,
+        requested_at: chrono::NaiveDate,
+    ) -> Self {
+        Self {
+            id,
+            consorcio_id,
+            unit_id,
+            requested_at,
+            response_due: compute_business_days_after(requested_at, 3),
+            responded_at: None,
+            certificado_id: None,
+        }
+    }
+
+    /// Record the response to the certificate request.
+    pub fn respond(mut self, now: Timestamp, certificado_id: EntityId) -> Self {
+        self.responded_at = Some(now);
+        self.certificado_id = Some(certificado_id);
+        self
+    }
+
+    /// Returns true if the response deadline has been missed.
+    pub fn is_overdue(&self, today: chrono::NaiveDate) -> bool {
+        self.responded_at.is_none() && today > self.response_due
+    }
+}
+
+/// Actas de Asamblea (CCC Art. 2062 — Libro de Actas).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ActaAsamblea {
+    pub id: EntityId,
+    pub consorcio_id: EntityId,
+    pub fecha: chrono::NaiveDate,
+    pub orden_del_dia: Vec<String>,
+    pub presentes: Vec<String>,
+    pub decisiones: Vec<String>,
+    pub firmas: Vec<String>,
+    pub created_at: Timestamp,
+}
+
+impl ActaAsamblea {
+    pub fn new(
+        id: EntityId,
+        consorcio_id: EntityId,
+        fecha: chrono::NaiveDate,
+        orden_del_dia: Vec<String>,
+        presentes: Vec<String>,
+        decisiones: Vec<String>,
+        firmas: Vec<String>,
+    ) -> Result<Self, ConsorcioError> {
+        if presentes.is_empty() {
+            return Err(ConsorcioError::FieldRequired("presentes".into()));
+        }
+        Ok(Self {
+            id,
+            consorcio_id,
+            fecha,
+            orden_del_dia,
+            presentes,
+            decisiones,
+            firmas,
+            created_at: chrono::Utc::now(),
+        })
+    }
+}
+
+/// Voting engine per CCC Art. 2060 — double majority (unit count + percentage).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Votacion {
+    pub id: EntityId,
+    pub acta_id: EntityId,
+    pub propuesta: String,
+    pub votes_for_count: u32,
+    pub votes_against_count: u32,
+    pub votes_abstain_count: u32,
+    pub votes_for_percentage_sum: Decimal,
+    pub total_units: u32,
+    pub total_percentage: Decimal,
+}
+
+impl Votacion {
+    pub fn new(
+        id: EntityId,
+        acta_id: EntityId,
+        propuesta: String,
+        votes_for_count: u32,
+        votes_against_count: u32,
+        votes_abstain_count: u32,
+        votes_for_percentage_sum: Decimal,
+        total_units: u32,
+        total_percentage: Decimal,
+    ) -> Result<Self, ConsorcioError> {
+        let total_votes = votes_for_count + votes_against_count + votes_abstain_count;
+        if total_votes > total_units {
+            return Err(ConsorcioError::BusinessRule(
+                "total votes cannot exceed total_units".into(),
+            ));
+        }
+        Ok(Self {
+            id,
+            acta_id,
+            propuesta,
+            votes_for_count,
+            votes_against_count,
+            votes_abstain_count,
+            votes_for_percentage_sum,
+            total_units,
+            total_percentage,
+        })
+    }
+
+    /// Double-majority check (CCC Art. 2060): unit count > 50% AND percentage > 50%.
+    pub fn passed_double_majority(&self) -> bool {
+        if self.total_units == 0 || self.total_percentage == Decimal::ZERO {
+            return false;
+        }
+        let count_ratio = self.votes_for_count * 2 > self.total_units;
+        let pct_ratio = self.votes_for_percentage_sum * Decimal::new(2, 0) > self.total_percentage;
+        count_ratio && pct_ratio
+    }
+}
+
+/// Compute a date that is N business days after the given date (skip Sat/Sun).
+fn compute_business_days_after(start: chrono::NaiveDate, n: u8) -> chrono::NaiveDate {
+    let mut remaining = n;
+    let mut current = start;
+    while remaining > 0 {
+        current = current.succ_opt().unwrap_or(current);
+        let weekday = current.format("%u").to_string().parse::<u8>().unwrap_or(0);
+        if weekday != 6 && weekday != 7 {
+            remaining -= 1;
+        }
+    }
+    current
 }
 
 // ─── Error Type ──────────────────────────────────────────────────────────
@@ -810,6 +1128,9 @@ pub enum ConsorcioError {
 
     #[error("{0}")]
     Validation(String),
+
+    #[error("{0}")]
+    BusinessRule(String),
 }
 
 impl From<CUITError> for ConsorcioError {

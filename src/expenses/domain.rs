@@ -1120,6 +1120,7 @@ pub enum ExpenseEvent {
         expense_id: Uuid,
         approved_by: Uuid,
         reason: String,
+        acta_reference: Option<String>,
     },
     ExpenseRejected {
         expense_id: Uuid,
@@ -2983,6 +2984,7 @@ mod tests {
             expense_id: Uuid::new_v4(),
             approved_by: Uuid::new_v4(),
             reason: "Aprobado en asamblea".into(),
+            acta_reference: Some("ACTA-2026-001".into()),
         };
         let json = serde_json::to_string(&event).unwrap();
         assert!(json.contains("expense_approved"));

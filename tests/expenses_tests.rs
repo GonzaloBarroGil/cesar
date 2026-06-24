@@ -1143,6 +1143,7 @@ fn bdd_expense_approved_event_serialization() {
         expense_id: Uuid::new_v4(),
         approved_by: admin_id(),
         reason: "Aprobado en asamblea del 15/01/2026".into(),
+        acta_reference: Some("ACTA-2026-001".into()),
     };
     let json = serde_json::to_string(&event).unwrap();
     assert!(json.contains("expense_approved"));
