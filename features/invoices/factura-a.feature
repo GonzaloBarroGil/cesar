@@ -50,12 +50,12 @@ Feature: Factura A (Código 001)
 
   @edge-case @legal-requirement
   Scenario: Factura A fails when receptor is not RI
-    Given a receptor exists with CUIT "20-11222333-4" and condicion_iva "MONOTRIBUTO"
+    Given a receptor exists with CUIT "20-11222333-4" and condicion_iva "MONOTRIBUTISTA"
     When I attempt to create a Factura A with:
       | campo                   | valor                             |
       | punto_venta             | 4                                 |
       | receptor_cuit           | 20-11222333-4                     |
-      | receptor_condicion_iva  | MONOTRIBUTO                       |
+      | receptor_condicion_iva  | MONOTRIBUTISTA                       |
       | fecha_emision           | 2025-06-15                        |
       | cae                     | 75321098765432109                  |
       | cae_vencimiento         | 2025-06-25                        |

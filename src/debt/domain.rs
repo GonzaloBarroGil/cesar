@@ -364,6 +364,7 @@ pub struct CertificadoDeuda {
     pub consejo_approval: Option<String>,
     pub status: CertStatus,
     pub is_executive_title: bool,
+    pub consejo_required: bool,
     /// Source liquidación hashes for auditability.
     pub source_liquidacion_hashes: Vec<String>,
     /// Tamper-evidence hash of this certificado.
@@ -380,6 +381,22 @@ impl CertificadoDeuda {
     /// I14: Requires administrator signature (and consejo approval if consejo exists).
     pub fn has_executive_title(&self) -> bool {
         self.is_executive_title
+            && (!self.consejo_required || self.consejo_approval.is_some())
+    }
+
+    /// Compute the 3-business-day expiry deadline from a request date.
+    /// Skips Saturdays and Sundays (CCC Art. 2067(l)).
+    pub fn compute_expiry(request_date: chrono::NaiveDate) -> chrono::NaiveDate {
+        let mut remaining = 3u8;
+        let mut current = request_date;
+        while remaining > 0 {
+            current = current.succ_opt().unwrap_or(current);
+            let weekday = current.format("%u").to_string().parse::<u8>().unwrap_or(0);
+            if weekday != 6 && weekday != 7 {
+                remaining -= 1;
+            }
+        }
+        current
     }
 
     /// Check if the certificado has expired (past expires_at).

@@ -35,7 +35,7 @@ Feature: Providers
       | field          | value                  |
       | cuit           | 20-12345678-3          |
       | name           | Juan Pérez             |
-      | iva_condition  | MONOTRIBUTO            |
+      | iva_condition  | MONOTRIBUTISTA            |
       | type           | INDIVIDUAL             |
       | contact_phone  | 11-5555-0123           |
     Then the response status is 201
@@ -157,7 +157,7 @@ Feature: Providers
     And the error message contains "iva_condition" and valid values:
       | valid_iva_conditions       |
       | RESPONSABLE_INSCRIPTO      |
-      | MONOTRIBUTO                |
+      | MONOTRIBUTISTA                |
       | EXENTO                     |
       | CONSUMIDOR_FINAL           |
       | NO_RESPONSABLE             |
@@ -175,7 +175,7 @@ Feature: Providers
     Examples:
       | cuit           | name                 | iva_condition          |
       | 30-10000001-5  | RI S.A.              | RESPONSABLE_INSCRIPTO  |
-      | 20-10000002-3  | Monotributista Uno   | MONOTRIBUTO            |
+      | 20-10000002-3  | Monotributista Uno   | MONOTRIBUTISTA            |
       | 30-10000003-1  | Exenta S.A.          | EXENTO                 |
       | 20-10000004-0  | Consumidor Final     | CONSUMIDOR_FINAL       |
       | 30-10000005-8  | No Responsable S.A.  | NO_RESPONSABLE         |

@@ -717,7 +717,9 @@ impl CertificadoDeudaService {
         }
 
         let issue_date = Utc::now().date_naive();
-        let expires_at = issue_date + chrono::Duration::days(365);
+        let expires_at = CertificadoDeuda::compute_expiry(issue_date);
+
+        let consejo_required = consejo_approval.is_some();
 
         let is_executive_title = administrator_signature.trim().len() > 0
             && liquidacion.total_debt.amount >= self.min_executive_amount.amount;
@@ -739,11 +741,11 @@ impl CertificadoDeudaService {
             consejo_approval,
             status: CertStatus::Vigente,
             is_executive_title,
+            consejo_required,
             source_liquidacion_hashes: vec![liquidacion.hash.clone()],
-            hash: Uuid::new_v4().to_string(),
+            hash: String::new(),
         };
 
-        // Re-compute hash over the determinative fields for tamper-evidence.
         certificado.hash = Self::compute_cert_hash(&certificado);
 
         let saved = self.certificado_repo.save(&certificado).await?;
@@ -752,8 +754,23 @@ impl CertificadoDeudaService {
 
     /// Compute a deterministic hash for a certificado (placeholder using a
     /// canonical JSON representation in production).
-    fn compute_cert_hash(_cert: &CertificadoDeuda) -> String {
-        Uuid::new_v4().to_string()
+    fn compute_cert_hash(cert: &CertificadoDeuda) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(cert.id.as_bytes());
+        hasher.update(cert.consorcio_id.as_bytes());
+        hasher.update(cert.unit_id.as_bytes());
+        hasher.update(cert.total_debt.amount.to_string().as_bytes());
+        hasher.update(cert.issue_date.format("%Y-%m-%d").to_string().as_bytes());
+        hasher.update(cert.administrator_signature.as_bytes());
+        if let Some(ref a) = cert.consejo_approval {
+            hasher.update(a.as_bytes());
+        }
+        hasher.update(cert.is_executive_title.to_string().as_bytes());
+        for lh in &cert.source_liquidacion_hashes {
+            hasher.update(lh.as_bytes());
+        }
+        hex::encode(hasher.finalize())
     }
 }
 

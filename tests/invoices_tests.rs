@@ -94,7 +94,7 @@ fn make_invoice(
         leyenda,
         "QR_BASE64".into(),
         Uuid::now_v7(),
-    false,)
+    false,false,)
     .unwrap()
 }
 
@@ -132,7 +132,7 @@ fn bdd_factura_a_requires_receptor_cuit() {
         emisor_cuit, emisor_rs, emisor_dom, emisor_iva, emisor_iibb, emisor_ia,
         None, Some("Sin CUIT".into()), None, IvaCondition::ResponsableInscripto,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -150,7 +150,7 @@ fn bdd_factura_a_requires_receptor_ri() {
         emisor_cuit, emisor_rs, emisor_dom, emisor_iva, emisor_iibb, emisor_ia,
         rec_cuit, rec_rs, rec_dom, rec_iva,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -282,7 +282,7 @@ fn bdd_factura_b_requires_cuit_at_5000() {
         emisor_default().4, emisor_default().5,
         None, None, None, IvaCondition::ConsumidorFinal,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -315,7 +315,7 @@ fn bdd_factura_b_multi_item_total_5000_requires_cuit() {
         emisor_default().4, emisor_default().5,
         None, None, None, IvaCondition::ConsumidorFinal,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -364,7 +364,7 @@ fn bdd_factura_b_cuit_boundary_5000_00_rejected() {
         emisor_default().4, emisor_default().5,
         None, None, None, IvaCondition::ConsumidorFinal,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -423,7 +423,7 @@ fn bdd_factura_c_requires_cuit_at_5000() {
         IvaCondition::Exento, emisor_default().4, emisor_default().5,
         None, None, None, IvaCondition::ConsumidorFinal,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -509,7 +509,7 @@ fn bdd_cae_expiry_before_emission_rejected() {
         emisor_default().4, emisor_default().5,
         receptor_ri().0, receptor_ri().1, receptor_ri().2, receptor_ri().3,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,);
+    false,false,);
     assert!(result.is_err());
 }
 
@@ -527,7 +527,7 @@ fn bdd_cae_expiry_same_day_valid() {
         emisor_default().4, emisor_default().5,
         receptor_ri().0, receptor_ri().1, receptor_ri().2, receptor_ri().3,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,)
+    false,false,)
     .unwrap();
     assert_eq!(invoice.cae_vencimiento, date);
     assert_eq!(invoice.fecha_emision, date);
@@ -676,7 +676,7 @@ fn bdd_anulado_invoice_preserves_data() {
         emisor_default().4, emisor_default().5,
         receptor_ri().0, receptor_ri().1, receptor_ri().2, receptor_ri().3,
         items, vec![], HashMap::new(), None, "QR".into(), Uuid::now_v7(),
-    false,).unwrap();
+    false,false,).unwrap();
     let original_cae = invoice.cae.clone();
     let original_total = invoice.importe_total.amount;
     let item_count = invoice.items.len();

@@ -230,6 +230,8 @@ pub enum IvaCondition {
     Monotributista,
     #[serde(rename = "CF")]
     ConsumidorFinal,
+    #[serde(rename = "NO_RESPONSABLE")]
+    NoResponsable,
 }
 
 impl fmt::Display for IvaCondition {
@@ -239,6 +241,7 @@ impl fmt::Display for IvaCondition {
             IvaCondition::Exento => write!(f, "EXENTO"),
             IvaCondition::Monotributista => write!(f, "MONOTRIBUTISTA"),
             IvaCondition::ConsumidorFinal => write!(f, "CF"),
+            IvaCondition::NoResponsable => write!(f, "NO_RESPONSABLE"),
         }
     }
 }
@@ -250,8 +253,9 @@ impl IvaCondition {
             "EXENTO" => Ok(IvaCondition::Exento),
             "MONOTRIBUTISTA" => Ok(IvaCondition::Monotributista),
             "CF" => Ok(IvaCondition::ConsumidorFinal),
+            "NO_RESPONSABLE" => Ok(IvaCondition::NoResponsable),
             other => Err(format!(
-                "Invalid iva_condition: {other}. Expected RI, EXENTO, MONOTRIBUTISTA, or CF"
+                "Invalid iva_condition: {other}. Expected RI, EXENTO, MONOTRIBUTISTA, CF, or NO_RESPONSABLE"
             )),
         }
     }

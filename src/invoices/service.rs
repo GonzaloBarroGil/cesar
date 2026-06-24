@@ -84,7 +84,7 @@ impl InvoiceService {
             leyenda,
             qr_code,
             created_by,
-        false,)?;
+        false,false,)?;
 
         let saved = self.repo.insert(&invoice).await?;
         Ok(saved)
@@ -155,7 +155,7 @@ impl InvoiceService {
             leyenda,
             qr_code,
             created_by,
-        false,)?;
+        false,false,)?;
 
         let saved = self.repo.insert(&invoice).await?;
         Ok(saved)
@@ -226,7 +226,7 @@ impl InvoiceService {
             leyenda,
             qr_code,
             created_by,
-        false,)?;
+        false,false,)?;
 
         let saved = self.repo.insert(&invoice).await?;
         Ok(saved)
@@ -380,7 +380,7 @@ impl NotaService {
             leyenda,
             qr_code,
             created_by,
-        false,)?;
+        false,false,)?;
 
         // I9: For NC, validate remaining amount
         let remaining = self.repo.calculate_remaining_amount(referenced.id).await?;
@@ -488,7 +488,7 @@ impl NotaService {
             leyenda,
             qr_code,
             created_by,
-        false,)?;
+        false,false,)?;
 
         let nd = NotaDebito::new(
             invoice,
@@ -1411,7 +1411,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         repo.insert(&ref_invoice).await.unwrap();
 
@@ -1526,7 +1526,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap()
         .anular()
         .unwrap(); // immediately anular
@@ -1600,7 +1600,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         repo.insert(&ref_invoice).await.unwrap();
 
@@ -1675,7 +1675,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         repo.insert(&ref_invoice).await.unwrap();
 
@@ -1753,7 +1753,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         repo.insert(&ref_invoice).await.unwrap();
 
@@ -1829,7 +1829,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         repo.insert(&ref_invoice).await.unwrap();
 
@@ -1907,7 +1907,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         repo.insert(&ref_invoice).await.unwrap();
 

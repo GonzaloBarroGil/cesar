@@ -74,7 +74,7 @@ Feature: Recibo
     Examples:
       | tipo | condicion    |
       | 009  | RI           |
-      | 009  | MONOTRIBUTO  |
+      | 009  | MONOTRIBUTISTA  |
       | 009  | EXENTO       |
       | 015  | CF           |
       | 015  | EXENTO       |

@@ -187,8 +187,9 @@ fn parse_iva_condition(raw: &str) -> Result<IvaCondition, AppError> {
         "EXENTO" => Ok(IvaCondition::Exento),
         "MONOTRIBUTISTA" => Ok(IvaCondition::Monotributista),
         "CF" => Ok(IvaCondition::ConsumidorFinal),
+        "NO_RESPONSABLE" => Ok(IvaCondition::NoResponsable),
         other => Err(AppError::Validation(format!(
-            "Invalid iva_condition: {other}. Expected RI, EXENTO, MONOTRIBUTISTA, or CF"
+            "Invalid iva_condition: {other}. Expected RI, EXENTO, MONOTRIBUTISTA, CF, or NO_RESPONSABLE"
         ))),
     }
 }

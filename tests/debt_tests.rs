@@ -560,6 +560,7 @@ fn make_cert(admin_sig: &str, consejo: Option<&str>) -> CertificadoDeuda {
         status: CertStatus::Vigente,
         is_executive_title: !admin_sig.is_empty()
             && (consejo.is_none() || consejo.map_or(false, |s| !s.is_empty())),
+        consejo_required: consejo.is_some(),
         source_liquidacion_hashes: vec!["hash-l1".into(), "hash-l2".into()],
         hash: "cert-hash".into(),
     }
@@ -580,11 +581,12 @@ fn i14_cert_without_signature_is_not_executive_title() {
 
 #[test]
 fn i14_cert_with_admin_sig_needs_consejo_when_consejo_exists() {
-    // Simulates case with consejo: doesn't have it, so not executive title
+    // Simulates case without consejo: not executive title because is_executive_title is false
     let cert = CertificadoDeuda {
         is_executive_title: false,
         administrator_signature: "sig-admin".into(),
         consejo_approval: None,
+        consejo_required: false,
         ..make_cert("sig-admin", None)
     };
     assert!(!cert.has_executive_title());
@@ -596,6 +598,7 @@ fn i14_cert_with_both_signatures_is_full_executive_title() {
         is_executive_title: true,
         administrator_signature: "sig-admin".into(),
         consejo_approval: Some("consejo-sig".into()),
+        consejo_required: true,
         ..make_cert("sig-admin", None)
     };
     assert!(cert.has_executive_title());

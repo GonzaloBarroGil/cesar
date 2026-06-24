@@ -32,12 +32,12 @@ Feature: Factura B (Código 006)
 
   @happy-path
   Scenario: Create Factura B for monotributista receptor
-    Given a receptor exists with CUIT "20-11222333-4" and condicion_iva "MONOTRIBUTO"
+    Given a receptor exists with CUIT "20-11222333-4" and condicion_iva "MONOTRIBUTISTA"
     When I create a Factura B with:
       | campo                   | valor                             |
       | punto_venta             | 4                                 |
       | receptor_cuit           | 20-11222333-4                     |
-      | receptor_condicion_iva  | MONOTRIBUTO                       |
+      | receptor_condicion_iva  | MONOTRIBUTISTA                       |
       | fecha_emision           | 2025-06-15                        |
       | cae                     | 75321098765432111                  |
       | cae_vencimiento         | 2025-06-25                        |
@@ -111,7 +111,7 @@ Feature: Factura B (Código 006)
 
   @legal-requirement
   Scenario: Factura B shows IVA as single line item (no per-rate breakdown)
-    Given a receptor exists with CUIT "20-11222333-4" and condicion_iva "MONOTRIBUTO"
+    Given a receptor exists with CUIT "20-11222333-4" and condicion_iva "MONOTRIBUTISTA"
     When I create a Factura B with items:
       | descripcion           | cantidad | precio_unitario | alicuota_iva |
       | Servicio A            | 1        | 1000.00         | 21           |

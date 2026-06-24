@@ -150,6 +150,15 @@ pub enum InvoiceStatus {
     Anulada,
 }
 
+impl fmt::Display for InvoiceStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InvoiceStatus::Activa => write!(f, "ACTIVA"),
+            InvoiceStatus::Anulada => write!(f, "ANULADA"),
+        }
+    }
+}
+
 /// Recibo status — follows P3 immutable audit
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum ReciboStatus {
@@ -225,11 +234,27 @@ impl CAE {
                 "CAE must be alphanumeric".into(),
             ));
         }
+        Self::validate_arca_format(&trimmed)?;
         Ok(Self(trimmed))
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    #[cfg(feature = "strict-cae")]
+    fn validate_arca_format(value: &str) -> Result<(), InvoiceError> {
+        if value.len() != 14 || !value.chars().all(|c| c.is_ascii_digit()) {
+            return Err(InvoiceError::InvalidCaeFormat(
+                "CAE must be exactly 14 digits (ARCA format)".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "strict-cae"))]
+    fn validate_arca_format(_value: &str) -> Result<(), InvoiceError> {
+        Ok(())
     }
 }
 
@@ -487,6 +512,7 @@ impl Invoice {
         qr_code: String,
         created_by: Uuid,
         is_wholesale: bool,
+        is_locacion_inmuebles: bool,
     ) -> Result<Self, InvoiceError> {
         let id = Uuid::now_v7();
 
@@ -594,6 +620,17 @@ impl Invoice {
         // ── I2b: FacturaB mayorista requires receptor_cuit (RG 1415 AX II) ──
         if is_wholesale && tipo_comprobante == InvoiceType::FacturaB && receptor_cuit.is_none() {
             return Err(InvoiceError::FacturaBMayoristaRequiresReceptorCuit);
+        }
+
+        // ── I1a: Factura A requiere adicionales RG 4004 (locación inmuebles) ──
+        if is_locacion_inmuebles && tipo_comprobante.discriminates_iva() {
+            for required in &["17", "18.1", "18.2"] {
+                if !adicionales_rg.contains_key(*required) {
+                    return Err(InvoiceError::MissingAdicionalesRgField {
+                        code: required.to_string(),
+                    });
+                }
+            }
         }
 
         // ── Zero-out IVA breakdown for non-discriminating types ──
@@ -777,26 +814,71 @@ impl Invoice {
     /// Computes the SHA-256 hash of the invoice for audit trail (P3).
     fn compute_hash(&self) -> String {
         let mut hasher = Sha256::new();
-        // Canonical representation for hashing: key immutable fields
         hasher.update(self.id.as_bytes());
+        hasher.update(self.consorcio_id.as_bytes());
         hasher.update(self.tipo_comprobante.as_code().as_bytes());
         hasher.update(self.punto_venta.to_le_bytes());
         hasher.update(self.numero_comprobante.to_le_bytes());
         hasher.update(self.cae.as_str().as_bytes());
-        hasher.update(
-            self.cae_vencimiento
-                .format("%Y-%m-%d")
-                .to_string()
-                .as_bytes(),
-        );
-        hasher.update(
-            self.fecha_emision
-                .format("%Y-%m-%d")
-                .to_string()
-                .as_bytes(),
-        );
+        hasher.update(self.cae_vencimiento.format("%Y-%m-%d").to_string().as_bytes());
+        hasher.update(self.fecha_emision.format("%Y-%m-%d").to_string().as_bytes());
+        if let Some(ref fv) = self.fecha_vencimiento {
+            hasher.update(fv.format("%Y-%m-%d").to_string().as_bytes());
+        }
+        // Emisor
         hasher.update(self.emisor_cuit.as_str().as_bytes());
+        hasher.update(self.emisor_razon_social.as_bytes());
+        hasher.update(self.emisor_domicilio.as_bytes());
+        hasher.update(self.emisor_condicion_iva.to_string().as_bytes());
+        if let Some(ref iibb) = self.emisor_iibb {
+            hasher.update(iibb.as_bytes());
+        }
+        hasher.update(self.emisor_inicio_actividades.format("%Y-%m-%d").to_string().as_bytes());
+        // Receptor
+        if let Some(ref cuit) = self.receptor_cuit {
+            hasher.update(cuit.as_str().as_bytes());
+        }
+        if let Some(ref razon) = self.receptor_razon_social {
+            hasher.update(razon.as_bytes());
+        }
+        if let Some(ref dom) = self.receptor_domicilio {
+            hasher.update(dom.as_bytes());
+        }
+        hasher.update(self.receptor_condicion_iva.to_string().as_bytes());
+        // Items
+        hasher.update(self.items.len().to_le_bytes());
+        for item in &self.items {
+            hasher.update(item.cantidad.to_string().as_bytes());
+            hasher.update(item.precio_unitario.amount.to_string().as_bytes());
+            hasher.update(item.subtotal.amount.to_string().as_bytes());
+            hasher.update(item.importe_iva.amount.to_string().as_bytes());
+            hasher.update(item.descripcion.as_bytes());
+            hasher.update(item.alicuota_iva.to_string().as_bytes());
+        }
+        // IVA breakdown
+        hasher.update(self.neto_gravado_21.amount.to_string().as_bytes());
+        hasher.update(self.iva_21.amount.to_string().as_bytes());
+        hasher.update(self.neto_gravado_105.amount.to_string().as_bytes());
+        hasher.update(self.iva_105.amount.to_string().as_bytes());
+        hasher.update(self.neto_gravado_27.amount.to_string().as_bytes());
+        hasher.update(self.iva_27.amount.to_string().as_bytes());
+        hasher.update(self.neto_exento.amount.to_string().as_bytes());
+        hasher.update(self.neto_no_gravado.amount.to_string().as_bytes());
+        // Other taxes
+        hasher.update(self.otros_impuestos.len().to_le_bytes());
+        for tax in &self.otros_impuestos {
+            hasher.update(tax.concepto.as_bytes());
+            hasher.update(tax.importe.amount.to_string().as_bytes());
+        }
+        // Totals
         hasher.update(self.importe_total.amount.to_string().as_bytes());
+        hasher.update(self.iva_contenido.amount.to_string().as_bytes());
+        // ARCA extra
+        if let Some(ref l) = self.leyenda {
+            hasher.update(l.as_bytes());
+        }
+        // Status (for audit: active vs anulada changes hash)
+        hasher.update(self.status.to_string().as_bytes());
         hasher.update(self.version.to_le_bytes());
         let result = hasher.finalize();
         hex::encode(result)
@@ -1175,6 +1257,9 @@ pub enum InvoiceError {
     #[error("Factura B mayorista requiere CUIT del receptor (RG 1415 AX II)")]
     FacturaBMayoristaRequiresReceptorCuit,
 
+    #[error("Factura A para locación inmuebles requiere adicionales RG 4004: falta campo {code}")]
+    MissingAdicionalesRgField { code: String },
+
     #[error("Importe total no coincide: calculado {computed}, suministrado {provided}")]
     ImporteTotalMismatch { computed: Decimal, provided: Decimal },
 
@@ -1285,6 +1370,7 @@ impl From<InvoiceError> for crate::shared::error::AppError {
             | InvoiceError::FacturaARequiresReceptorRi
             | InvoiceError::FacturaBCRequiresReceptorCuit { .. }
             | InvoiceError::FacturaBMayoristaRequiresReceptorCuit
+            | InvoiceError::MissingAdicionalesRgField { .. }
             | InvoiceError::ImporteTotalMismatch { .. }
             | InvoiceError::IvaContenidoMismatch { .. }
             | InvoiceError::InvalidInvoiceLine(_)
@@ -1549,7 +1635,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,);
+        false,false,);
         assert!(result.is_err());
     }
 
@@ -1579,7 +1665,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaARequiresReceptorRi));
     }
@@ -1616,7 +1702,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaA);
         assert_eq!(invoice.neto_gravado_21.amount, dec!(50000.00));
@@ -1651,7 +1737,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaB);
         assert!(invoice.receptor_cuit.is_none());
@@ -1682,7 +1768,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -1716,7 +1802,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -1747,7 +1833,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_some());
     }
@@ -1778,7 +1864,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         // Factura B: neto_gravado_21 and iva_21 should be zeroed
         assert_eq!(invoice.neto_gravado_21.amount, dec!(0.00));
@@ -1816,7 +1902,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaC);
         assert_eq!(invoice.importe_total.amount, dec!(4500.00));
@@ -1847,7 +1933,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -1877,7 +1963,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.neto_gravado_21.amount, dec!(0.00));
         assert_eq!(invoice.iva_21.amount, dec!(0.00));
@@ -1918,7 +2004,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.neto_gravado_21.amount, dec!(2000.00));
         assert_eq!(invoice.iva_21.amount, dec!(420.00));
@@ -1993,7 +2079,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.iva_21.amount, dec!(2100.00));
         assert_eq!(invoice.iva_105.amount, dec!(525.00));
@@ -2026,7 +2112,7 @@ mod tests {
             Some("OPERACIÓN SUJETA A RETENCIÓN".into()),
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaARet);
         assert_eq!(invoice.leyenda.as_deref(), Some("OPERACIÓN SUJETA A RETENCIÓN"));
@@ -2060,7 +2146,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let original_hash = invoice.hash.clone();
         let original_version = invoice.version;
@@ -2093,7 +2179,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let anulado = invoice.anular().unwrap();
         let err = anulado.anular().unwrap_err();
@@ -2125,7 +2211,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let err = invoice.tombstone().unwrap_err();
         assert!(matches!(err, InvoiceError::CannotTombstoneActiveInvoice));
@@ -2154,7 +2240,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let anulado = invoice.anular().unwrap();
         let tombstoned = anulado.tombstone().unwrap();
@@ -2187,7 +2273,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let nc = NotaCredito::new(
             base_invoice,
@@ -2223,7 +2309,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         for invalid in &[
             AdjustmentReason::AdditionalCharge,
@@ -2266,7 +2352,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let err = NotaCredito::new(
             base_invoice,
@@ -2303,7 +2389,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let nd = NotaDebito::new(
             base_invoice,
@@ -2338,7 +2424,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         for invalid in &[
             AdjustmentReason::Return,
@@ -2381,7 +2467,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let nd = NotaDebito::new(
             base_invoice,
@@ -2566,7 +2652,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert!(!invoice.hash.is_empty());
         assert_eq!(invoice.version, 1);
@@ -2595,7 +2681,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let original_hash = invoice.hash.clone();
         let anulado = invoice.anular().unwrap();
@@ -2628,7 +2714,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::CaeAlreadyExpired { .. }));
     }
@@ -2656,7 +2742,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.cae_vencimiento, NaiveDate::from_ymd_opt(2025, 6, 20).unwrap());
     }
@@ -2757,7 +2843,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         // neto_21=10000, iva_21=2100, neto_105=5000, iva_105=525, neto_exento=1000, IIBB=300
         // = 10000 + 2100 + 5000 + 525 + 1000 + 300 = 18925.00
@@ -2793,7 +2879,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert_eq!(invoice.adicionales_rg.get("17").unwrap(), "2025-06-01");
         assert_eq!(invoice.adicionales_rg.get("18.1").unwrap(), "UF 3, Piso 2, Depto A, Torre Norte");
@@ -2824,7 +2910,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_none());
     }
@@ -2852,7 +2938,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -2880,7 +2966,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -2909,7 +2995,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_some());
     }
@@ -2937,7 +3023,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_none());
     }
@@ -2967,7 +3053,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let nc = NotaCredito::new(base_invoice, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Return).unwrap();
         let anulado = nc.anular().unwrap();
@@ -2997,7 +3083,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        false,)
+        false,false,)
         .unwrap();
         let nd = NotaDebito::new(base_invoice, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap();
         let anulado = nd.anular().unwrap();
