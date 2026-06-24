@@ -72,7 +72,7 @@ fn make_invoice(
     Invoice::new(
         Uuid::now_v7(), // consorcio_id
         tipo,
-        punto_venta,
+        PuntoVenta::new(punto_venta).unwrap(),
         1,
         cae,
         NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -126,7 +126,7 @@ fn bdd_factura_a_requires_receptor_cuit() {
     let items = vec![line_item(inv_id, "Servicio de mantenimiento", dec!(1), dec!(8000.00), IvaRate::Veintiuno)];
     let (emisor_cuit, emisor_rs, emisor_dom, emisor_iva, emisor_iibb, emisor_ia) = emisor_default();
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaA, 4, 1, cae_valid(),
+        Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, cae_valid(),
         NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
         emisor_cuit, emisor_rs, emisor_dom, emisor_iva, emisor_iibb, emisor_ia,
@@ -144,7 +144,7 @@ fn bdd_factura_a_requires_receptor_ri() {
     let (emisor_cuit, emisor_rs, emisor_dom, emisor_iva, emisor_iibb, emisor_ia) = emisor_default();
     let (rec_cuit, rec_rs, rec_dom, rec_iva) = receptor_monotributo("20112223348");
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaA, 4, 1, cae_valid(),
+        Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, cae_valid(),
         NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
         emisor_cuit, emisor_rs, emisor_dom, emisor_iva, emisor_iibb, emisor_ia,
@@ -274,7 +274,7 @@ fn bdd_factura_b_requires_cuit_at_5000() {
     let inv_id = Uuid::now_v7();
     let items = vec![line_item(inv_id, "Servicio mayorista", dec!(1), dec!(5000.00), IvaRate::Veintiuno)];
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaB, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaB, PuntoVenta::new(4).unwrap(), 1,
         CAE::new("75321098765432112".into()).unwrap(),
         NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
@@ -307,7 +307,7 @@ fn bdd_factura_b_multi_item_total_5000_requires_cuit() {
         line_item(inv_id, "Item 2", dec!(2), dec!(600.00), IvaRate::Veintiuno),
     ];
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaB, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaB, PuntoVenta::new(4).unwrap(), 1,
         CAE::new("75321098765432114".into()).unwrap(),
         NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
@@ -357,7 +357,7 @@ fn bdd_factura_b_cuit_boundary_5000_00_rejected() {
     let inv_id = Uuid::now_v7();
     let items = vec![line_item(inv_id, "Boundary test", dec!(1), dec!(5000.00), IvaRate::Veintiuno)];
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaB, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaB, PuntoVenta::new(4).unwrap(), 1,
         cae_valid(), NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
         emisor_default().0, emisor_default().1, emisor_default().2, emisor_default().3,
@@ -416,7 +416,7 @@ fn bdd_factura_c_requires_cuit_at_5000() {
     let inv_id = Uuid::now_v7();
     let items = vec![line_item(inv_id, "Servicio", dec!(1), dec!(5000.00), IvaRate::Exento)];
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaC, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaC, PuntoVenta::new(4).unwrap(), 1,
         cae_valid(), NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
         emisor_default().0, emisor_default().1, emisor_default().2,
@@ -501,7 +501,7 @@ fn bdd_cae_expiry_before_emission_rejected() {
     let inv_id = Uuid::now_v7();
     let items = vec![line_item(inv_id, "Servicio", dec!(1), dec!(1000.00), IvaRate::Veintiuno)];
     let result = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaA, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1,
         CAE::new("ABC123DEF456".into()).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 10).unwrap(), // vencimiento BEFORE emisión
         NaiveDate::from_ymd_opt(2025, 6, 20).unwrap(), None,
@@ -520,7 +520,7 @@ fn bdd_cae_expiry_same_day_valid() {
     let items = vec![line_item(inv_id, "Servicio", dec!(1), dec!(1000.00), IvaRate::Veintiuno)];
     let date = NaiveDate::from_ymd_opt(2025, 6, 20).unwrap();
     let invoice = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaA, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1,
         CAE::new("ABC123DEF456".into()).unwrap(),
         date, date, None,
         emisor_default().0, emisor_default().1, emisor_default().2, emisor_default().3,
@@ -559,7 +559,7 @@ fn bdd_importe_total_mismatch_rejected() {
     let inv_id = Uuid::now_v7();
     let items = vec![line_item(inv_id, "Item", dec!(1), dec!(1000.00), IvaRate::Veintiuno)];
     let err = Invoice::reconstruct(
-        Uuid::now_v7(), Uuid::now_v7(), InvoiceType::FacturaA, 4, 1,
+        Uuid::now_v7(), Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1,
         cae_valid(), NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
         emisor_default().0, emisor_default().1, emisor_default().2, emisor_default().3,
@@ -668,7 +668,7 @@ fn bdd_anulado_invoice_preserves_data() {
         line_item(inv_id, "Item 3", dec!(1), dec!(15000.00), IvaRate::DiezComaCinco),
     ];
     let invoice = Invoice::new(
-        Uuid::now_v7(), InvoiceType::FacturaA, 4, 1,
+        Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1,
         CAE::new("ORIGINALCAE12345".into()).unwrap(),
         NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
@@ -771,9 +771,9 @@ fn bdd_nota_credito_valid_creation() {
         CAE::new("NC75321098765432".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let nc = NotaCredito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Return).unwrap();
+    let nc = NotaCredito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::Return).unwrap();
     assert_eq!(nc.comprobante_asociado_tipo, InvoiceType::FacturaA);
-    assert_eq!(nc.comprobante_asociado_punto_venta, 4);
+    assert_eq!(nc.comprobante_asociado_punto_venta, PuntoVenta::new(4).unwrap());
     assert_eq!(nc.comprobante_asociado_numero, 1);
 }
 
@@ -793,7 +793,7 @@ fn bdd_nota_credito_invalid_reason() {
         AdjustmentReason::Interest,
         AdjustmentReason::Other,
     ] {
-        let err = NotaCredito::new(base.clone(), InvoiceType::FacturaA, 4, 1, *invalid).unwrap_err();
+        let err = NotaCredito::new(base.clone(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, *invalid).unwrap_err();
         assert!(matches!(err, InvoiceError::InvalidAdjustmentReasonForNc));
     }
 }
@@ -809,7 +809,7 @@ fn bdd_nota_credito_zero_amount_rejected() {
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
     // importe_total will be 0 since subtotal is 0
-    let err = NotaCredito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Cancellation).unwrap_err();
+    let err = NotaCredito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::Cancellation).unwrap_err();
     assert!(matches!(err, InvoiceError::ImporteTotalMustBePositive));
 }
 
@@ -831,7 +831,7 @@ fn bdd_nota_credito_valid_reasons() {
             CAE::new(format!("NCVALID{:?}", reason).into()).unwrap(),
             receptor_ri(), items, vec![], HashMap::new(), None,
         );
-        let nc = NotaCredito::new(base, InvoiceType::FacturaA, 4, 1, reason).unwrap();
+        let nc = NotaCredito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, reason).unwrap();
         assert_eq!(nc.motivo, reason);
     }
 }
@@ -846,7 +846,7 @@ fn bdd_nota_credito_anulacion() {
         CAE::new("NCANULTEST00".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let nc = NotaCredito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Return).unwrap();
+    let nc = NotaCredito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::Return).unwrap();
     assert_eq!(nc.invoice.status, InvoiceStatus::Activa);
     let anulado = nc.anular().unwrap();
     assert_eq!(anulado.invoice.status, InvoiceStatus::Anulada);
@@ -866,9 +866,9 @@ fn bdd_nota_debito_valid_creation() {
         CAE::new("ND75321098765433".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let nd = NotaDebito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap();
+    let nd = NotaDebito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::AdditionalCharge).unwrap();
     assert_eq!(nd.comprobante_asociado_tipo, InvoiceType::FacturaA);
-    assert_eq!(nd.comprobante_asociado_punto_venta, 4);
+    assert_eq!(nd.comprobante_asociado_punto_venta, PuntoVenta::new(4).unwrap());
     assert_eq!(nd.comprobante_asociado_numero, 1);
 }
 
@@ -889,7 +889,7 @@ fn bdd_nota_debito_invalid_reason() {
         AdjustmentReason::Error,
         AdjustmentReason::PostBillingDiscount,
     ] {
-        let err = NotaDebito::new(base.clone(), InvoiceType::FacturaA, 4, 1, *invalid).unwrap_err();
+        let err = NotaDebito::new(base.clone(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, *invalid).unwrap_err();
         assert!(matches!(err, InvoiceError::InvalidAdjustmentReasonForNd));
     }
 }
@@ -911,7 +911,7 @@ fn bdd_nota_debito_valid_reasons() {
             CAE::new(format!("NDVALID{:?}", reason).into()).unwrap(),
             receptor_ri(), items, vec![], HashMap::new(), None,
         );
-        let nd = NotaDebito::new(base, InvoiceType::FacturaA, 4, 1, reason).unwrap();
+        let nd = NotaDebito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, reason).unwrap();
         assert_eq!(nd.motivo, reason);
     }
 }
@@ -926,7 +926,7 @@ fn bdd_nota_debito_interest() {
         CAE::new("NDINTERESTTT".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let nd = NotaDebito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Interest).unwrap();
+    let nd = NotaDebito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::Interest).unwrap();
     assert_eq!(nd.motivo, AdjustmentReason::Interest);
     // importe_total = 1275 + 267.75 = 1542.75
     assert_eq!(nd.invoice.importe_total.amount, dec!(1542.75));
@@ -942,7 +942,7 @@ fn bdd_nota_debito_can_exceed_original() {
         CAE::new("NDEXCEEDTEST".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let nd = NotaDebito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap();
+    let nd = NotaDebito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::AdditionalCharge).unwrap();
     assert_eq!(nd.invoice.importe_total.amount, dec!(121000.00));
 }
 
@@ -956,7 +956,7 @@ fn bdd_nota_debito_zero_rejected() {
         CAE::new("NDZEROAMOUNT".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let err = NotaDebito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap_err();
+    let err = NotaDebito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::AdditionalCharge).unwrap_err();
     assert!(matches!(err, InvoiceError::ImporteTotalMustBePositive));
 }
 
@@ -970,7 +970,7 @@ fn bdd_nota_debito_anulacion() {
         CAE::new("NDANULTEST00".into()).unwrap(),
         receptor_ri(), items, vec![], HashMap::new(), None,
     );
-    let nd = NotaDebito::new(base, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap();
+    let nd = NotaDebito::new(base, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::AdditionalCharge).unwrap();
     assert_eq!(nd.invoice.status, InvoiceStatus::Activa);
     let anulado = nd.anular().unwrap();
     assert_eq!(anulado.invoice.status, InvoiceStatus::Anulada);
@@ -985,7 +985,7 @@ fn bdd_recibo_b_valid_creation() {
     // Scenario: Create Recibo B referencing an existing Factura A
     let invoice_id = Uuid::now_v7();
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(60500.00)),
@@ -1002,7 +1002,7 @@ fn bdd_recibo_c_for_liquidacion() {
     // Scenario: Create Recibo C referencing an existing liquidación
     let liquidacion_id = Uuid::now_v7();
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboC, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboC, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(45000.00)),
@@ -1017,7 +1017,7 @@ fn bdd_recibo_c_for_liquidacion() {
 fn bdd_recibo_requires_reference() {
     // Scenario: Recibo fails when no invoice or liquidación is referenced
     let err = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(1000.00)),
@@ -1031,7 +1031,7 @@ fn bdd_recibo_requires_reference() {
 fn bdd_recibo_importe_pagado_must_be_positive() {
     // Scenario: Recibo importe_pagado must be positive
     let err = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(Decimal::ZERO),
@@ -1045,7 +1045,7 @@ fn bdd_recibo_importe_pagado_must_be_positive() {
 fn bdd_recibo_importe_pagado_must_not_be_negative() {
     // Scenario: Recibo importe_pagado must not be negative
     let err = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(-1000.00)),
@@ -1060,7 +1060,7 @@ fn bdd_recibo_medio_pago_valid() {
     // Scenario Outline: Recibo with valid medio_pago values
     for medio in &["EFECTIVO", "TRANSFERENCIA", "DEPOSITO"] {
         let recibo = Recibo::new(
-            Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+            Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(5000.00)),
@@ -1075,7 +1075,7 @@ fn bdd_recibo_medio_pago_valid() {
 fn bdd_recibo_medio_pago_empty_rejected() {
     // Scenario: Recibo with empty medio_pago is rejected
     let err = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(1000.00)),
@@ -1089,7 +1089,7 @@ fn bdd_recibo_medio_pago_empty_rejected() {
 fn bdd_recibo_anulacion_preserves_record() {
     // Scenario: Recibo anulación does not delete the record
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(1000.00)),
@@ -1106,7 +1106,7 @@ fn bdd_recibo_anulacion_preserves_record() {
 fn bdd_recibo_already_anulado_rejected() {
     // Scenario: Anulado Recibo cannot be anulado again
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(1000.00)),
@@ -1122,7 +1122,7 @@ fn bdd_recibo_already_anulado_rejected() {
 fn bdd_recibo_creation_produces_hash() {
     // Scenario: Recibo creation produces immutable event with hash
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(1000.00)),
@@ -1138,7 +1138,7 @@ fn bdd_recibo_creation_produces_hash() {
 fn bdd_recibo_anulacion_increments_version() {
     // Scenario: Recibo anulación appends new version
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(1000.00)),
@@ -1155,7 +1155,7 @@ fn bdd_recibo_with_both_references() {
     let invoice_id = Uuid::now_v7();
     let liquidacion_id = Uuid::now_v7();
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
         Money::ars(dec!(60500.00)),
@@ -1195,7 +1195,7 @@ fn invoice_reconstruct_validates_iva_contenido() {
     let inv_id = Uuid::now_v7();
     let items = vec![line_item(inv_id, "Item", dec!(1), dec!(1000.00), IvaRate::Veintiuno)];
     let err = Invoice::reconstruct(
-        Uuid::now_v7(), Uuid::now_v7(), InvoiceType::FacturaA, 4, 1,
+        Uuid::now_v7(), Uuid::now_v7(), InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1,
         cae_valid(), NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(), None,
         emisor_default().0, emisor_default().1, emisor_default().2, emisor_default().3,
@@ -1273,7 +1273,7 @@ fn invoice_line_reconstruct_validates_iva() {
 #[test]
 fn recibo_fecha_pago_same_as_emision_valid() {
     let recibo = Recibo::new(
-        Uuid::now_v7(), ReceiptType::ReciboB, 4, 1,
+        Uuid::now_v7(), ReceiptType::ReciboB, PuntoVenta::new(4).unwrap(), 1,
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
         Money::ars(dec!(1000.00)),

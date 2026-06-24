@@ -409,10 +409,10 @@ mod tests {
     impl InvoiceRepository for MockInvoiceRepo {
         async fn find_by_id(&self, _id: Uuid) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
         async fn find_by_cae(&self, _cae: &crate::invoices::domain::CAE) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
-        async fn find_by_tipo_pv_numero(&self, _tipo: crate::invoices::domain::InvoiceType, _pv: u16, _n: u32) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
+        async fn find_by_tipo_pv_numero(&self, _tipo: crate::invoices::domain::InvoiceType, _pv: crate::invoices::domain::PuntoVenta, _n: u32) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
         async fn find_nota_credito_by_id(&self, _id: Uuid) -> Result<Option<crate::invoices::domain::NotaCredito>, crate::invoices::domain::InvoiceError> { Ok(None) }
         async fn find_nota_debito_by_id(&self, _id: Uuid) -> Result<Option<crate::invoices::domain::NotaDebito>, crate::invoices::domain::InvoiceError> { Ok(None) }
-        async fn next_numero_comprobante(&self, _tipo: crate::invoices::domain::InvoiceType, _pv: u16) -> Result<u32, crate::invoices::domain::InvoiceError> { Ok(1) }
+        async fn next_numero_comprobante(&self, _tipo: crate::invoices::domain::InvoiceType, _pv: crate::invoices::domain::PuntoVenta) -> Result<u32, crate::invoices::domain::InvoiceError> { Ok(1) }
         async fn calculate_remaining_amount(&self, _invoice_id: Uuid) -> Result<Money, crate::invoices::domain::InvoiceError> { Ok(Money::zero()) }
         async fn insert(&self, invoice: &crate::invoices::domain::Invoice) -> Result<crate::invoices::domain::Invoice, crate::invoices::domain::InvoiceError> { Ok(invoice.clone()) }
         async fn insert_nota_credito(&self, nc: &crate::invoices::domain::NotaCredito) -> Result<crate::invoices::domain::NotaCredito, crate::invoices::domain::InvoiceError> { Ok(nc.clone()) }

@@ -264,6 +264,29 @@ impl fmt::Display for CAE {
     }
 }
 
+/// Punto de Venta ARCA — 4-digit field (1..9999), zero-padded display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct PuntoVenta(u16);
+
+impl PuntoVenta {
+    pub fn new(value: u16) -> Result<Self, InvoiceError> {
+        if value < 1 {
+            return Err(InvoiceError::InvalidPuntoVenta(value));
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_u16(&self) -> u16 {
+        self.0
+    }
+}
+
+impl fmt::Display for PuntoVenta {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}", self.0)
+    }
+}
+
 /// A tax line item for "otros impuestos" (e.g. IIBB, municipal taxes)
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct TaxLine {
@@ -422,7 +445,7 @@ pub struct Invoice {
     pub id: Uuid,
     pub consorcio_id: Uuid,
     pub tipo_comprobante: InvoiceType,
-    pub punto_venta: u16,
+    pub punto_venta: PuntoVenta,
     pub numero_comprobante: u32,
     pub cae: CAE,
     pub cae_vencimiento: NaiveDate,
@@ -485,7 +508,7 @@ impl Invoice {
     pub fn new(
         consorcio_id: Uuid,
         tipo_comprobante: InvoiceType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
         numero_comprobante: u32,
         cae: CAE,
         cae_vencimiento: NaiveDate,
@@ -700,7 +723,7 @@ impl Invoice {
         id: Uuid,
         consorcio_id: Uuid,
         tipo_comprobante: InvoiceType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
         numero_comprobante: u32,
         cae: CAE,
         cae_vencimiento: NaiveDate,
@@ -817,7 +840,7 @@ impl Invoice {
         hasher.update(self.id.as_bytes());
         hasher.update(self.consorcio_id.as_bytes());
         hasher.update(self.tipo_comprobante.as_code().as_bytes());
-        hasher.update(self.punto_venta.to_le_bytes());
+        hasher.update(self.punto_venta.as_u16().to_le_bytes());
         hasher.update(self.numero_comprobante.to_le_bytes());
         hasher.update(self.cae.as_str().as_bytes());
         hasher.update(self.cae_vencimiento.format("%Y-%m-%d").to_string().as_bytes());
@@ -950,7 +973,7 @@ pub struct NotaCredito {
 
     // Associated comprobante
     pub comprobante_asociado_tipo: InvoiceType,
-    pub comprobante_asociado_punto_venta: u16,
+    pub comprobante_asociado_punto_venta: PuntoVenta,
     pub comprobante_asociado_numero: u32,
     pub motivo: AdjustmentReason,
 }
@@ -961,7 +984,7 @@ impl NotaCredito {
     pub fn new(
         invoice: Invoice,
         comprobante_asociado_tipo: InvoiceType,
-        comprobante_asociado_punto_venta: u16,
+        comprobante_asociado_punto_venta: PuntoVenta,
         comprobante_asociado_numero: u32,
         motivo: AdjustmentReason,
     ) -> Result<Self, InvoiceError> {
@@ -1001,7 +1024,7 @@ pub struct NotaDebito {
 
     // Associated comprobante
     pub comprobante_asociado_tipo: InvoiceType,
-    pub comprobante_asociado_punto_venta: u16,
+    pub comprobante_asociado_punto_venta: PuntoVenta,
     pub comprobante_asociado_numero: u32,
     pub motivo: AdjustmentReason,
 }
@@ -1011,7 +1034,7 @@ impl NotaDebito {
     pub fn new(
         invoice: Invoice,
         comprobante_asociado_tipo: InvoiceType,
-        comprobante_asociado_punto_venta: u16,
+        comprobante_asociado_punto_venta: PuntoVenta,
         comprobante_asociado_numero: u32,
         motivo: AdjustmentReason,
     ) -> Result<Self, InvoiceError> {
@@ -1048,7 +1071,7 @@ pub struct Recibo {
     pub id: Uuid,
     pub consorcio_id: Uuid,
     pub tipo_comprobante: ReceiptType,
-    pub punto_venta: u16,
+    pub punto_venta: PuntoVenta,
     pub numero_comprobante: u32,
     pub fecha_emision: NaiveDate,
     pub fecha_pago: NaiveDate,
@@ -1071,7 +1094,7 @@ impl Recibo {
     pub fn new(
         consorcio_id: Uuid,
         tipo_comprobante: ReceiptType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
         numero_comprobante: u32,
         fecha_emision: NaiveDate,
         fecha_pago: NaiveDate,
@@ -1122,7 +1145,7 @@ impl Recibo {
         id: Uuid,
         consorcio_id: Uuid,
         tipo_comprobante: ReceiptType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
         numero_comprobante: u32,
         fecha_emision: NaiveDate,
         fecha_pago: NaiveDate,
@@ -1160,7 +1183,7 @@ impl Recibo {
         let mut hasher = Sha256::new();
         hasher.update(self.id.as_bytes());
         hasher.update(self.tipo_comprobante.as_code().as_bytes());
-        hasher.update(self.punto_venta.to_le_bytes());
+        hasher.update(self.punto_venta.as_u16().to_le_bytes());
         hasher.update(self.numero_comprobante.to_le_bytes());
         hasher.update(
             self.fecha_emision
@@ -1259,6 +1282,12 @@ pub enum InvoiceError {
 
     #[error("Factura A para locación inmuebles requiere adicionales RG 4004: falta campo {code}")]
     MissingAdicionalesRgField { code: String },
+
+    #[error("Punto de venta inválido: {0} (debe estar entre 1 y 99999)")]
+    InvalidPuntoVenta(u16),
+
+    #[error("Número de comprobante inválido: {0} (máximo 8 dígitos)")]
+    InvalidNumeroComprobante(u32),
 
     #[error("Importe total no coincide: calculado {computed}, suministrado {provided}")]
     ImporteTotalMismatch { computed: Decimal, provided: Decimal },
@@ -1371,6 +1400,8 @@ impl From<InvoiceError> for crate::shared::error::AppError {
             | InvoiceError::FacturaBCRequiresReceptorCuit { .. }
             | InvoiceError::FacturaBMayoristaRequiresReceptorCuit
             | InvoiceError::MissingAdicionalesRgField { .. }
+            | InvoiceError::InvalidPuntoVenta(_)
+            | InvoiceError::InvalidNumeroComprobante(_)
             | InvoiceError::ImporteTotalMismatch { .. }
             | InvoiceError::IvaContenidoMismatch { .. }
             | InvoiceError::InvalidInvoiceLine(_)
@@ -1416,7 +1447,7 @@ pub trait InvoiceRepository: Send + Sync {
     async fn find_by_tipo_pv_numero(
         &self,
         tipo: InvoiceType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
         numero: u32,
     ) -> Result<Option<Invoice>, InvoiceError>;
 
@@ -1436,7 +1467,7 @@ pub trait InvoiceRepository: Send + Sync {
     async fn next_numero_comprobante(
         &self,
         tipo: InvoiceType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
     ) -> Result<u32, InvoiceError>;
 
     /// Calculate the remaining amount of an invoice (original - sum of active NCs)
@@ -1492,7 +1523,7 @@ pub trait ReciboRepository: Send + Sync {
     async fn next_numero_comprobante(
         &self,
         tipo: ReceiptType,
-        punto_venta: u16,
+        punto_venta: PuntoVenta,
     ) -> Result<u32, InvoiceError>;
 }
 
@@ -1616,7 +1647,7 @@ mod tests {
         let result = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             CAE::new("75321098765432109".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1646,7 +1677,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             CAE::new("75321098765432109".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1683,7 +1714,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             CAE::new("75321098765432109".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1719,7 +1750,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 2,
+            PuntoVenta::new(4).unwrap(), 2,
             CAE::new("75321098765432113".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1750,7 +1781,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 3,
+            PuntoVenta::new(4).unwrap(), 3,
             CAE::new("75321098765432112".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1784,7 +1815,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 4,
+            PuntoVenta::new(4).unwrap(), 4,
             CAE::new("75321098765432114".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1814,7 +1845,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 5,
+            PuntoVenta::new(4).unwrap(), 5,
             CAE::new("75321098765432115".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1845,7 +1876,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 6,
+            PuntoVenta::new(4).unwrap(), 6,
             CAE::new("75321098765432120".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1884,7 +1915,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaC,
-            4, 7,
+            PuntoVenta::new(4).unwrap(), 7,
             CAE::new("75321098765432116".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1915,7 +1946,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaC,
-            4, 8,
+            PuntoVenta::new(4).unwrap(), 8,
             CAE::new("75321098765432118".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1945,7 +1976,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaC,
-            4, 9,
+            PuntoVenta::new(4).unwrap(), 9,
             CAE::new("75321098765432119".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -1985,7 +2016,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 10,
+            PuntoVenta::new(4).unwrap(), 10,
             CAE::new("75321098765432121".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2024,7 +2055,7 @@ mod tests {
         let err = Invoice::reconstruct(
             Uuid::now_v7(), Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             CAE::new("75321098765432109".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2063,7 +2094,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 11,
+            PuntoVenta::new(4).unwrap(), 11,
             CAE::new("75321098765432122".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2096,7 +2127,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaARet,
-            4, 12,
+            PuntoVenta::new(4).unwrap(), 12,
             CAE::new("75321098765432130".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2130,7 +2161,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 13,
+            PuntoVenta::new(4).unwrap(), 13,
             CAE::new("75321098765432131".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2163,7 +2194,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 14,
+            PuntoVenta::new(4).unwrap(), 14,
             CAE::new("75321098765432132".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2195,7 +2226,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 15,
+            PuntoVenta::new(4).unwrap(), 15,
             CAE::new("75321098765432133".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2224,7 +2255,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 16,
+            PuntoVenta::new(4).unwrap(), 16,
             CAE::new("75321098765432134".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2257,7 +2288,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 20,
+            PuntoVenta::new(4).unwrap(), 20,
             CAE::new("NC75321098765432".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2278,7 +2309,7 @@ mod tests {
         let nc = NotaCredito::new(
             base_invoice,
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             AdjustmentReason::Return,
         )
@@ -2293,7 +2324,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 21,
+            PuntoVenta::new(4).unwrap(), 21,
             CAE::new("NC75321098765433".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2320,7 +2351,7 @@ mod tests {
             let err = NotaCredito::new(
                 base_invoice.clone(),
                 InvoiceType::FacturaA,
-                4, 1,
+                PuntoVenta::new(4).unwrap(), 1,
                 *invalid,
             )
             .unwrap_err();
@@ -2336,7 +2367,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 22,
+            PuntoVenta::new(4).unwrap(), 22,
             CAE::new("NCZERO12345678".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2357,7 +2388,7 @@ mod tests {
         let err = NotaCredito::new(
             base_invoice,
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             AdjustmentReason::Cancellation,
         )
         .unwrap_err();
@@ -2373,7 +2404,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 23,
+            PuntoVenta::new(4).unwrap(), 23,
             CAE::new("ND75321098765433".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2394,7 +2425,7 @@ mod tests {
         let nd = NotaDebito::new(
             base_invoice,
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             AdjustmentReason::AdditionalCharge,
         )
         .unwrap();
@@ -2408,7 +2439,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 24,
+            PuntoVenta::new(4).unwrap(), 24,
             CAE::new("ND75321098765434".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2436,7 +2467,7 @@ mod tests {
             let err = NotaDebito::new(
                 base_invoice.clone(),
                 InvoiceType::FacturaA,
-                4, 1,
+                PuntoVenta::new(4).unwrap(), 1,
                 *invalid,
             )
             .unwrap_err();
@@ -2451,7 +2482,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 25,
+            PuntoVenta::new(4).unwrap(), 25,
             CAE::new("NDINTERES12345".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2472,7 +2503,7 @@ mod tests {
         let nd = NotaDebito::new(
             base_invoice,
             InvoiceType::FacturaA,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             AdjustmentReason::Interest,
         )
         .unwrap();
@@ -2487,7 +2518,7 @@ mod tests {
         let recibo = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(60500.00)),
@@ -2506,7 +2537,7 @@ mod tests {
         let err = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(1000.00)),
@@ -2524,7 +2555,7 @@ mod tests {
         let recibo = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboC,
-            4, 2,
+            PuntoVenta::new(4).unwrap(), 2,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(45000.00)),
@@ -2542,7 +2573,7 @@ mod tests {
         let err = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(Decimal::ZERO),
@@ -2559,7 +2590,7 @@ mod tests {
         let err = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(-1000.00)),
@@ -2576,7 +2607,7 @@ mod tests {
         let err = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(1000.00)),
@@ -2593,7 +2624,7 @@ mod tests {
         let recibo = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(1000.00)),
@@ -2613,7 +2644,7 @@ mod tests {
         let recibo = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 1,
+            PuntoVenta::new(4).unwrap(), 1,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(1000.00)),
@@ -2636,7 +2667,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 30,
+            PuntoVenta::new(4).unwrap(), 30,
             CAE::new("75321098765432140".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2665,7 +2696,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 31,
+            PuntoVenta::new(4).unwrap(), 31,
             CAE::new("75321098765432141".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2698,7 +2729,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 32,
+            PuntoVenta::new(4).unwrap(), 32,
             CAE::new("ABC123DEF456".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 10).unwrap(), // vencimiento BEFORE emisión
             NaiveDate::from_ymd_opt(2025, 6, 20).unwrap(),
@@ -2726,7 +2757,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 33,
+            PuntoVenta::new(4).unwrap(), 33,
             CAE::new("ABC123DEF456".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 20).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 20).unwrap(),
@@ -2827,7 +2858,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 34,
+            PuntoVenta::new(4).unwrap(), 34,
             CAE::new("75321098765432150".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2863,7 +2894,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 35,
+            PuntoVenta::new(4).unwrap(), 35,
             CAE::new("75321098765432160".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2894,7 +2925,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 40,
+            PuntoVenta::new(4).unwrap(), 40,
             CAE::new("BDDBOUNDARY001".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2922,7 +2953,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 41,
+            PuntoVenta::new(4).unwrap(), 41,
             CAE::new("BDDBOUNDARY002".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2950,7 +2981,7 @@ mod tests {
         let err = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 42,
+            PuntoVenta::new(4).unwrap(), 42,
             CAE::new("BDDBOUNDARY003".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -2978,7 +3009,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 43,
+            PuntoVenta::new(4).unwrap(), 43,
             CAE::new("BDDBOUNDARY004".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -3007,7 +3038,7 @@ mod tests {
         let invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaB,
-            4, 44,
+            PuntoVenta::new(4).unwrap(), 44,
             CAE::new("BDDBOUNDARY005".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -3037,7 +3068,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 45,
+            PuntoVenta::new(4).unwrap(), 45,
             CAE::new("NCANULATETEST".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -3055,7 +3086,7 @@ mod tests {
             Uuid::now_v7(),
         false,false,)
         .unwrap();
-        let nc = NotaCredito::new(base_invoice, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Return).unwrap();
+        let nc = NotaCredito::new(base_invoice, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::Return).unwrap();
         let anulado = nc.anular().unwrap();
         assert_eq!(anulado.invoice.status, InvoiceStatus::Anulada);
     }
@@ -3067,7 +3098,7 @@ mod tests {
         let base_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4, 46,
+            PuntoVenta::new(4).unwrap(), 46,
             CAE::new("NDANULATETEST".into()).unwrap(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
@@ -3085,7 +3116,7 @@ mod tests {
             Uuid::now_v7(),
         false,false,)
         .unwrap();
-        let nd = NotaDebito::new(base_invoice, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap();
+        let nd = NotaDebito::new(base_invoice, InvoiceType::FacturaA, PuntoVenta::new(4).unwrap(), 1, AdjustmentReason::AdditionalCharge).unwrap();
         let anulado = nd.anular().unwrap();
         assert_eq!(anulado.invoice.status, InvoiceStatus::Anulada);
     }
@@ -3099,7 +3130,7 @@ mod tests {
         let recibo = Recibo::new(
             Uuid::now_v7(),
             ReceiptType::ReciboB,
-            4, 3,
+            PuntoVenta::new(4).unwrap(), 3,
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             NaiveDate::from_ymd_opt(2025, 6, 18).unwrap(),
             Money::ars(dec!(60500.00)),

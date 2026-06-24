@@ -1,7 +1,7 @@
 use crate::consorcio::domain::{
     PeriodRepository, PeriodStatus, UnidadFuncionalRepository,
 };
-use crate::invoices::domain::{Recibo, ReciboRepository, ReceiptType};
+use crate::invoices::domain::{PuntoVenta, Recibo, ReciboRepository, ReceiptType};
 use crate::payments::domain::{
     Payment, PaymentError, PaymentHistoryEntry, PaymentMethod,
     PaymentRepository, UnitBalance,
@@ -300,7 +300,7 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
 
         let numero = self
             .recibo_repo
-            .next_numero_comprobante(recibo_type, self.punto_venta)
+            .next_numero_comprobante(recibo_type, PuntoVenta::new(self.punto_venta).unwrap())
             .await
             .map_err(|e| AppError::Internal(format!("Failed to get next recibo number: {e}")))?;
 
@@ -311,7 +311,7 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
         let recibo = Recibo::new(
             payment.consorcio_id,
             recibo_type,
-            self.punto_venta,
+            PuntoVenta::new(self.punto_venta).unwrap(),
             numero,
             chrono::Utc::now().date_naive(),
             payment.payment_date,
@@ -472,7 +472,7 @@ mod tests {
         async fn next_numero_comprobante(
             &self,
             _tipo: ReceiptType,
-            _punto_venta: u16,
+            _punto_venta: PuntoVenta,
         ) -> Result<u32, InvoiceError> {
             let mut n = self.next_numero.lock().unwrap();
             let current = *n;

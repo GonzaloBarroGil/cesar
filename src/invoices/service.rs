@@ -1,7 +1,7 @@
 use crate::invoices::domain::{
     AdjustmentReason, CAE, Invoice, InvoiceError, InvoiceLine, InvoiceRepository,
-    InvoiceStatus, InvoiceType, NotaCredito, NotaDebito, Recibo, ReciboRepository,
-    ReceiptType,
+    InvoiceStatus, InvoiceType, NotaCredito, NotaDebito, PuntoVenta, Recibo,
+    ReciboRepository, ReceiptType,
 };
 use crate::shared::error::AppError;
 use crate::shared::types::{CUIT, Money};
@@ -53,7 +53,7 @@ impl InvoiceService {
 
         let numero = self
             .repo
-            .next_numero_comprobante(InvoiceType::FacturaA, punto_venta)
+            .next_numero_comprobante(InvoiceType::FacturaA, PuntoVenta::new(punto_venta).unwrap())
             .await?;
 
         let emisor_cuit = CUIT::new(emisor_cuit)?;
@@ -62,7 +62,7 @@ impl InvoiceService {
         let invoice = Invoice::new(
             consorcio_id,
             InvoiceType::FacturaA,
-            punto_venta,
+            PuntoVenta::new(punto_venta).unwrap(),
             numero,
             cae,
             cae_vencimiento,
@@ -121,7 +121,7 @@ impl InvoiceService {
 
         let numero = self
             .repo
-            .next_numero_comprobante(InvoiceType::FacturaB, punto_venta)
+            .next_numero_comprobante(InvoiceType::FacturaB, PuntoVenta::new(punto_venta).unwrap())
             .await?;
 
         let emisor_cuit = CUIT::new(emisor_cuit)?;
@@ -133,7 +133,7 @@ impl InvoiceService {
         let invoice = Invoice::new(
             consorcio_id,
             InvoiceType::FacturaB,
-            punto_venta,
+            PuntoVenta::new(punto_venta).unwrap(),
             numero,
             cae,
             cae_vencimiento,
@@ -192,7 +192,7 @@ impl InvoiceService {
 
         let numero = self
             .repo
-            .next_numero_comprobante(InvoiceType::FacturaC, punto_venta)
+            .next_numero_comprobante(InvoiceType::FacturaC, PuntoVenta::new(punto_venta).unwrap())
             .await?;
 
         let emisor_cuit = CUIT::new(emisor_cuit)?;
@@ -204,7 +204,7 @@ impl InvoiceService {
         let invoice = Invoice::new(
             consorcio_id,
             InvoiceType::FacturaC,
-            punto_venta,
+            PuntoVenta::new(punto_venta).unwrap(),
             numero,
             cae,
             cae_vencimiento,
@@ -346,7 +346,7 @@ impl NotaService {
 
         let numero = self
             .repo
-            .next_numero_comprobante(InvoiceType::FacturaC, punto_venta)
+            .next_numero_comprobante(InvoiceType::FacturaC, PuntoVenta::new(punto_venta).unwrap())
             .await?;
 
         let emisor_cuit = CUIT::new(emisor_cuit)?;
@@ -358,7 +358,7 @@ impl NotaService {
         let invoice = Invoice::new(
             consorcio_id,
             InvoiceType::FacturaC,
-            punto_venta,
+            PuntoVenta::new(punto_venta).unwrap(),
             numero,
             cae,
             cae_vencimiento,
@@ -395,7 +395,7 @@ impl NotaService {
         let nc = NotaCredito::new(
             invoice,
             comprobante_asociado_tipo,
-            comprobante_asociado_punto_venta,
+            PuntoVenta::new(comprobante_asociado_punto_venta).unwrap(),
             comprobante_asociado_numero,
             motivo,
         )?;
@@ -454,7 +454,7 @@ impl NotaService {
 
         let numero = self
             .repo
-            .next_numero_comprobante(InvoiceType::FacturaC, punto_venta)
+            .next_numero_comprobante(InvoiceType::FacturaC, PuntoVenta::new(punto_venta).unwrap())
             .await?;
 
         let emisor_cuit = CUIT::new(emisor_cuit)?;
@@ -466,7 +466,7 @@ impl NotaService {
         let invoice = Invoice::new(
             consorcio_id,
             InvoiceType::FacturaC,
-            punto_venta,
+            PuntoVenta::new(punto_venta).unwrap(),
             numero,
             cae,
             cae_vencimiento,
@@ -493,7 +493,7 @@ impl NotaService {
         let nd = NotaDebito::new(
             invoice,
             comprobante_asociado_tipo,
-            comprobante_asociado_punto_venta,
+            PuntoVenta::new(comprobante_asociado_punto_venta).unwrap(),
             comprobante_asociado_numero,
             motivo,
         )?;
@@ -543,7 +543,7 @@ impl NotaService {
     ) -> Result<Invoice, AppError> {
         let invoice = self
             .repo
-            .find_by_tipo_pv_numero(tipo, punto_venta, numero)
+            .find_by_tipo_pv_numero(tipo, PuntoVenta::new(punto_venta).unwrap(), numero)
             .await?
             .ok_or(InvoiceError::ReferencedInvoiceNotFound)?;
 
@@ -598,13 +598,13 @@ impl ReciboService {
     ) -> Result<Recibo, AppError> {
         let numero = self
             .repo
-            .next_numero_comprobante(tipo_comprobante, punto_venta)
+            .next_numero_comprobante(tipo_comprobante, PuntoVenta::new(punto_venta).unwrap())
             .await?;
 
         let recibo = Recibo::new(
             consorcio_id,
             tipo_comprobante,
-            punto_venta,
+            PuntoVenta::new(punto_venta).unwrap(),
             numero,
             fecha_emision,
             fecha_pago,
@@ -696,7 +696,7 @@ mod tests {
         async fn find_by_tipo_pv_numero(
             &self,
             tipo: InvoiceType,
-            punto_venta: u16,
+            punto_venta: PuntoVenta,
             numero: u32,
         ) -> Result<Option<Invoice>, InvoiceError> {
             let guard = self.invoices.lock().unwrap();
@@ -729,7 +729,7 @@ mod tests {
         async fn next_numero_comprobante(
             &self,
             tipo: InvoiceType,
-            punto_venta: u16,
+            punto_venta: PuntoVenta,
         ) -> Result<u32, InvoiceError> {
             let guard = self.invoices.lock().unwrap();
             let max = guard
@@ -878,7 +878,7 @@ mod tests {
         async fn next_numero_comprobante(
             &self,
             tipo: ReceiptType,
-            punto_venta: u16,
+            punto_venta: PuntoVenta,
         ) -> Result<u32, InvoiceError> {
             let guard = self.recibos.lock().unwrap();
             let max = guard
@@ -1389,7 +1389,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -1504,7 +1504,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -1578,7 +1578,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -1653,7 +1653,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -1731,7 +1731,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -1807,7 +1807,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
@@ -1885,7 +1885,7 @@ mod tests {
         let ref_invoice = Invoice::new(
             Uuid::now_v7(),
             InvoiceType::FacturaA,
-            4,
+            PuntoVenta::new(4).unwrap(),
             1,
             valid_cae(),
             NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
