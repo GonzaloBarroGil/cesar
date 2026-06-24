@@ -22,7 +22,9 @@ impl From<PaymentError> for AppError {
             PaymentError::PaymentNotFound(_) | PaymentError::NotFound(_) => {
                 AppError::NotFound(err.to_string())
             }
-            PaymentError::PaymentAlreadyReversed(_) | PaymentError::PeriodArchived { .. } => {
+            PaymentError::PaymentAlreadyReversed(_)
+                | PaymentError::PeriodArchived { .. }
+                | PaymentError::PeriodClosed { .. } => {
                 AppError::Conflict(err.to_string())
             }
             PaymentError::ConsorcioIvaNotConfigured(_) | PaymentError::BusinessRule(_) => {
@@ -208,6 +210,12 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
 
         if period.status == PeriodStatus::Archived {
             return Err(AppError::from(PaymentError::PeriodArchived {
+                period_code: original.period_code.as_str().to_string(),
+            }));
+        }
+
+        if period.status == PeriodStatus::Closed {
+            return Err(AppError::from(PaymentError::PeriodClosed {
                 period_code: original.period_code.as_str().to_string(),
             }));
         }

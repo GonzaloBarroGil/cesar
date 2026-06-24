@@ -245,6 +245,9 @@ impl Liquidacion {
                 to: LiquidacionStatus::Issued,
             });
         }
+        if self.qr_code.trim().is_empty() {
+            return Err(DebtError::QrCodeRequired);
+        }
         self.status = LiquidacionStatus::Issued;
         self.issued_at = Some(now);
         Ok(())
@@ -542,6 +545,9 @@ pub enum DebtError {
     #[error("Cannot modify signed/issued certificado")]
     CertificadoImmutable,
 
+    #[error("QR code is required for liquidación issuance (DI-1146/24)")]
+    QrCodeRequired,
+
     #[error("Database error: {0}")]
     Database(String),
 
@@ -599,6 +605,9 @@ impl From<DebtError> for crate::shared::error::AppError {
             }
             DebtError::CertificadoImmutable => {
                 Self::BusinessRule("Cannot modify signed certificado".into())
+            }
+            DebtError::QrCodeRequired => {
+                Self::Validation("QR code is required for liquidación issuance (DI-1146/24)".into())
             }
             DebtError::Database(msg) => Self::Internal(format!("Database error: {msg}")),
             DebtError::Internal(msg) => Self::Internal(msg.clone()),

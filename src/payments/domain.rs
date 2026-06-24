@@ -460,6 +460,12 @@ pub enum PaymentError {
         period_code: String,
     },
 
+    /// I2: Period is CLOSED — new payments accepted, reversals rejected.
+    #[error("Cannot reverse payments for a closed period: {period_code}")]
+    PeriodClosed {
+        period_code: String,
+    },
+
     /// The consorcio does not have an IVA condition configured (needed for
     /// Recibo B/C generation).
     #[error("Consorcio {0} does not have an IVA condition configured")]

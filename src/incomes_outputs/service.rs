@@ -1,5 +1,6 @@
 use super::domain::*;
 use crate::consorcio::domain::{PeriodRepository, PeriodStatus};
+use crate::invoices::domain::InvoiceRepository;
 use crate::shared::error::AppError;
 use crate::shared::types::{EntityId, IvaCondition, Money, Timestamp, YYYYMM};
 use chrono::NaiveDate;
@@ -14,12 +15,16 @@ use std::sync::Arc;
 pub struct IncomeOutputService<R: IncomeOutputRepository> {
     repo: Arc<R>,
     period_repo: Arc<dyn PeriodRepository>,
+    invoice_repo: Arc<dyn InvoiceRepository>,
 }
 
 impl<R: IncomeOutputRepository> IncomeOutputService<R> {
-    /// Creates a new `IncomeOutputService` with the given repository.
-    pub fn new(repo: Arc<R>, period_repo: Arc<dyn PeriodRepository>) -> Self {
-        Self { repo, period_repo }
+    pub fn new(
+        repo: Arc<R>,
+        period_repo: Arc<dyn PeriodRepository>,
+        invoice_repo: Arc<dyn InvoiceRepository>,
+    ) -> Self {
+        Self { repo, period_repo, invoice_repo }
     }
 
     /// Creates a new income-output entry.
@@ -83,6 +88,19 @@ impl<R: IncomeOutputRepository> IncomeOutputService<R> {
             return Err(AppError::Validation(
                 "INCOME_RENT from RI renter requires an invoice".into(),
             ));
+        }
+
+        // ── Invoice validation (I10) ──
+        if let Some(inv_id) = invoice_id {
+            let invoice = self
+                .invoice_repo
+                .find_by_id(inv_id)
+                .await
+                .map_err(|e| AppError::Internal(format!("Invoice lookup failed: {e}")))?
+                .ok_or(AppError::from(IncomeOutputError::InvoiceNotFound))?;
+            if invoice.consorcio_id != consorcio_id {
+                return Err(AppError::from(IncomeOutputError::InvoiceWrongConsorcio));
+            }
         }
 
         Ok(self.repo.create(&entry).await?)
@@ -376,7 +394,32 @@ mod tests {
     }
 
     fn service() -> IncomeOutputService<MockIncomeOutputRepo> {
-        IncomeOutputService::new(Arc::new(MockIncomeOutputRepo::new()), Arc::new(MockPeriodRepo))
+        IncomeOutputService::new(
+            Arc::new(MockIncomeOutputRepo::new()),
+            Arc::new(MockPeriodRepo),
+            Arc::new(MockInvoiceRepo),
+        )
+    }
+
+    // ── Mock invoice repo ──────────────────────────────────────────────────────
+
+    struct MockInvoiceRepo;
+
+    #[async_trait::async_trait]
+    impl InvoiceRepository for MockInvoiceRepo {
+        async fn find_by_id(&self, _id: Uuid) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
+        async fn find_by_cae(&self, _cae: &crate::invoices::domain::CAE) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
+        async fn find_by_tipo_pv_numero(&self, _tipo: crate::invoices::domain::InvoiceType, _pv: u16, _n: u32) -> Result<Option<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(None) }
+        async fn find_nota_credito_by_id(&self, _id: Uuid) -> Result<Option<crate::invoices::domain::NotaCredito>, crate::invoices::domain::InvoiceError> { Ok(None) }
+        async fn find_nota_debito_by_id(&self, _id: Uuid) -> Result<Option<crate::invoices::domain::NotaDebito>, crate::invoices::domain::InvoiceError> { Ok(None) }
+        async fn next_numero_comprobante(&self, _tipo: crate::invoices::domain::InvoiceType, _pv: u16) -> Result<u32, crate::invoices::domain::InvoiceError> { Ok(1) }
+        async fn calculate_remaining_amount(&self, _invoice_id: Uuid) -> Result<Money, crate::invoices::domain::InvoiceError> { Ok(Money::zero()) }
+        async fn insert(&self, invoice: &crate::invoices::domain::Invoice) -> Result<crate::invoices::domain::Invoice, crate::invoices::domain::InvoiceError> { Ok(invoice.clone()) }
+        async fn insert_nota_credito(&self, nc: &crate::invoices::domain::NotaCredito) -> Result<crate::invoices::domain::NotaCredito, crate::invoices::domain::InvoiceError> { Ok(nc.clone()) }
+        async fn insert_nota_debito(&self, nd: &crate::invoices::domain::NotaDebito) -> Result<crate::invoices::domain::NotaDebito, crate::invoices::domain::InvoiceError> { Ok(nd.clone()) }
+        async fn update(&self, invoice: &crate::invoices::domain::Invoice) -> Result<crate::invoices::domain::Invoice, crate::invoices::domain::InvoiceError> { Ok(invoice.clone()) }
+        async fn update_nota_credito(&self, nc: &crate::invoices::domain::NotaCredito) -> Result<crate::invoices::domain::NotaCredito, crate::invoices::domain::InvoiceError> { Ok(nc.clone()) }
+        async fn update_nota_debito(&self, nd: &crate::invoices::domain::NotaDebito) -> Result<crate::invoices::domain::NotaDebito, crate::invoices::domain::InvoiceError> { Ok(nd.clone()) }
     }
 
     // ── Mock period repo ──────────────────────────────────────────────────────
