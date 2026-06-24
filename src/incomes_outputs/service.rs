@@ -1,6 +1,7 @@
 use super::domain::*;
+use crate::consorcio::domain::{PeriodRepository, PeriodStatus};
 use crate::shared::error::AppError;
-use crate::shared::types::{EntityId, Money, Timestamp, YYYYMM};
+use crate::shared::types::{EntityId, IvaCondition, Money, Timestamp, YYYYMM};
 use chrono::NaiveDate;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,18 +13,20 @@ use std::sync::Arc;
 /// orchestrates persistence and converts domain errors to `AppError`.
 pub struct IncomeOutputService<R: IncomeOutputRepository> {
     repo: Arc<R>,
+    period_repo: Arc<dyn PeriodRepository>,
 }
 
 impl<R: IncomeOutputRepository> IncomeOutputService<R> {
     /// Creates a new `IncomeOutputService` with the given repository.
-    pub fn new(repo: Arc<R>) -> Self {
-        Self { repo }
+    pub fn new(repo: Arc<R>, period_repo: Arc<dyn PeriodRepository>) -> Self {
+        Self { repo, period_repo }
     }
 
     /// Creates a new income-output entry.
     ///
     /// Validates the entry via `IncomeOutput::new()` (amount > 0, direction-sub_type
-    /// consistency, migration tags) and persists it through the repository.
+    /// consistency, migration tags), validates period and date constraints,
+    /// and persists it through the repository.
     #[tracing::instrument(skip(self))]
     pub async fn create_entry(
         &self,
@@ -40,11 +43,12 @@ impl<R: IncomeOutputRepository> IncomeOutputService<R> {
         tags: Vec<String>,
         created_by: EntityId,
         created_at: Timestamp,
+        renter_is_ri: bool,
     ) -> Result<IncomeOutput, AppError> {
         let entry = IncomeOutput::new(
             id,
             consorcio_id,
-            period_code,
+            period_code.clone(),
             direction,
             sub_type,
             date,
@@ -56,6 +60,31 @@ impl<R: IncomeOutputRepository> IncomeOutputService<R> {
             created_by,
             created_at,
         )?;
+
+        // ── Period validation ──
+        let period = self
+            .period_repo
+            .find_by_code(consorcio_id, period_code.as_str())
+            .await
+            .map_err(|e| AppError::Internal(format!("Period lookup failed: {e}")))?
+            .ok_or(AppError::Validation("Period not found".into()))?;
+
+        if period.status == PeriodStatus::Archived {
+            return Err(AppError::from(IncomeOutputError::PeriodArchived));
+        }
+
+        // ── Date within period range ──
+        if date < period.start_date || date > period.end_date {
+            return Err(AppError::from(IncomeOutputError::DateOutOfPeriodRange));
+        }
+
+        // ── INCOME_RENT + RI requires invoice ──
+        if sub_type == FlowSubType::IncomeRent && renter_is_ri && invoice_id.is_none() {
+            return Err(AppError::Validation(
+                "INCOME_RENT from RI renter requires an invoice".into(),
+            ));
+        }
+
         Ok(self.repo.create(&entry).await?)
     }
 
@@ -143,6 +172,8 @@ impl<R: IncomeOutputRepository> IncomeOutputService<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::consorcio::domain::Period;
+    use crate::shared::types::{Percentage, Timestamp};
     use chrono::Utc;
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
@@ -345,7 +376,35 @@ mod tests {
     }
 
     fn service() -> IncomeOutputService<MockIncomeOutputRepo> {
-        IncomeOutputService::new(Arc::new(MockIncomeOutputRepo::new()))
+        IncomeOutputService::new(Arc::new(MockIncomeOutputRepo::new()), Arc::new(MockPeriodRepo))
+    }
+
+    // ── Mock period repo ──────────────────────────────────────────────────────
+
+    struct MockPeriodRepo;
+
+    #[async_trait::async_trait]
+    impl PeriodRepository for MockPeriodRepo {
+        async fn save(&self, _p: &Period) -> Result<(), AppError> { Ok(()) }
+        async fn find_by_id(&self, _id: EntityId) -> Result<Option<Period>, AppError> { Ok(None) }
+        async fn find_by_code(&self, _consorcio_id: EntityId, code: &str) -> Result<Option<Period>, AppError> {
+            let yyyymm = YYYYMM::new(code.to_string()).unwrap();
+            let period = Period::new(
+                Uuid::now_v7(),
+                consorcio_id(),
+                yyyymm,
+                NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 4, 15).unwrap(),
+                Utc::now(),
+            )
+            .unwrap();
+            Ok(Some(period))
+        }
+        async fn find_open_period(&self, _consorcio_id: EntityId) -> Result<Option<Period>, AppError> { Ok(None) }
+        async fn find_by_consorcio(&self, _consorcio_id: EntityId) -> Result<Vec<Period>, AppError> { Ok(vec![]) }
+        async fn find_by_status(&self, _consorcio_id: EntityId, _status: PeriodStatus) -> Result<Vec<Period>, AppError> { Ok(vec![]) }
+        async fn delete(&self, _id: EntityId) -> Result<(), AppError> { Ok(()) }
     }
 
     // ── create_entry tests ────────────────────────────────────────────────────
@@ -369,6 +428,7 @@ mod tests {
                 entry.tags.clone(),
                 entry.created_by,
                 entry.created_at,
+                false,
             )
             .await;
 
@@ -398,6 +458,7 @@ mod tests {
                 vec![],
                 user_id(),
                 timestamp(),
+                false,
             )
             .await;
 
@@ -426,6 +487,7 @@ mod tests {
                 vec![],
                 user_id(),
                 timestamp(),
+                false,
             )
             .await;
 
@@ -455,6 +517,7 @@ mod tests {
                 vec![],
                 entry.created_by,
                 entry.created_at,
+                false,
             )
             .await;
 
@@ -483,6 +546,7 @@ mod tests {
             entry.tags.clone(),
             entry.created_by,
             entry.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -537,6 +601,7 @@ mod tests {
             entry.tags.clone(),
             entry.created_by,
             entry.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -577,6 +642,7 @@ mod tests {
             entry.tags.clone(),
             entry.created_by,
             entry.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -621,6 +687,7 @@ mod tests {
             entry.tags.clone(),
             entry.created_by,
             entry.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -657,6 +724,7 @@ mod tests {
             e1.tags.clone(),
             e1.created_by,
             e1.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -675,6 +743,7 @@ mod tests {
             e2.tags.clone(),
             e2.created_by,
             e2.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -702,6 +771,7 @@ mod tests {
             entry.tags.clone(),
             entry.created_by,
             entry.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -764,6 +834,7 @@ mod tests {
             income.tags.clone(),
             income.created_by,
             income.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -782,6 +853,7 @@ mod tests {
             output.tags.clone(),
             output.created_by,
             output.created_at,
+            false,
         )
         .await
         .unwrap();
@@ -815,6 +887,7 @@ mod tests {
             income.tags.clone(),
             income.created_by,
             income.created_at,
+            false,
         )
         .await
         .unwrap();

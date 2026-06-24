@@ -1,11 +1,15 @@
+use crate::consorcio::domain::{
+    PeriodRepository, PeriodStatus, UnidadFuncionalRepository,
+};
 use crate::invoices::domain::{Recibo, ReciboRepository, ReceiptType};
 use crate::payments::domain::{
     Payment, PaymentError, PaymentHistoryEntry, PaymentMethod,
     PaymentRepository, UnitBalance,
 };
 use crate::shared::error::AppError;
-use crate::shared::types::{EntityId, Money, YYYYMM};
+use crate::shared::types::{EntityId, IvaCondition, Money, YYYYMM};
 use chrono::NaiveDate;
+use std::sync::Arc;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -42,6 +46,7 @@ pub struct CreatePaymentParams {
     pub consorcio_id: EntityId,
     pub unit_id: EntityId,
     pub period_code: YYYYMM,
+    pub consorcio_iva: IvaCondition,
     pub payment_date: NaiveDate,
     pub amount: Money,
     pub method: PaymentMethod,
@@ -63,17 +68,24 @@ pub struct PaymentService<P: PaymentRepository, R: ReciboRepository> {
     payment_repo: P,
     recibo_repo: R,
     punto_venta: u16,
+    period_repo: Arc<dyn PeriodRepository>,
+    uf_repo: Arc<dyn UnidadFuncionalRepository>,
 }
 
 impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
-    /// Creates a new `PaymentService`.
-    ///
-    /// `punto_venta` is the ARCA punto de venta used when generating Recibos.
-    pub fn new(payment_repo: P, recibo_repo: R, punto_venta: u16) -> Self {
+    pub fn new(
+        payment_repo: P,
+        recibo_repo: R,
+        punto_venta: u16,
+        period_repo: Arc<dyn PeriodRepository>,
+        uf_repo: Arc<dyn UnidadFuncionalRepository>,
+    ) -> Self {
         Self {
             payment_repo,
             recibo_repo,
             punto_venta,
+            period_repo,
+            uf_repo,
         }
     }
 
@@ -94,6 +106,38 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
         params: CreatePaymentParams,
         today: NaiveDate,
     ) -> Result<Payment, AppError> {
+        // ── Validate period exists, is not ARCHIVED ──
+        let period = self
+            .period_repo
+            .find_by_code(params.consorcio_id, params.period_code.as_str())
+            .await
+            .map_err(|e| AppError::Internal(format!("Period lookup failed: {e}")))?
+            .ok_or(AppError::Validation("Period not found".into()))?;
+
+        if period.status == PeriodStatus::Archived {
+            return Err(AppError::from(PaymentError::PeriodArchived {
+                period_code: params.period_code.as_str().to_string(),
+            }));
+        }
+
+        // ── Validate unit exists and belongs to consorcio ──
+        let uf = self
+            .uf_repo
+            .find_by_id(params.unit_id)
+            .await
+            .map_err(|e| AppError::Internal(format!("Unit lookup failed: {e}")))?
+            .ok_or(AppError::from(PaymentError::UnitNotFound {
+                unit_id: params.unit_id.to_string(),
+                consorcio_id: params.consorcio_id,
+            }))?;
+
+        if uf.consorcio_id != params.consorcio_id {
+            return Err(AppError::from(PaymentError::UnitNotInConsorcio {
+                unit_id: uf.code.to_string(),
+                consorcio_id: params.consorcio_id,
+            }));
+        }
+
         let payment_id = Uuid::now_v7();
 
         let mut notes = params.notes;
@@ -125,7 +169,7 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
         .map_err(AppError::from)?;
 
         // ── Auto-generate Recibo B/C ──
-        let recibo = self.create_recibo(&payment).await?;
+        let recibo = self.create_recibo(&payment, params.consorcio_iva).await?;
         payment.attach_recibo(recibo.id);
 
         // ── Persist ──
@@ -154,6 +198,20 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
     ) -> Result<Payment, AppError> {
         let original = self.payment_repo.get(payment_id).await.map_err(AppError::from)?;
 
+        // ── Validate period is not ARCHIVED ──
+        let period = self
+            .period_repo
+            .find_by_code(original.consorcio_id, original.period_code.as_str())
+            .await
+            .map_err(|e| AppError::Internal(format!("Period lookup failed: {e}")))?
+            .ok_or(AppError::Validation("Period not found".into()))?;
+
+        if period.status == PeriodStatus::Archived {
+            return Err(AppError::from(PaymentError::PeriodArchived {
+                period_code: original.period_code.as_str().to_string(),
+            }));
+        }
+
         let reversal_id = Uuid::now_v7();
 
         let reversal = original
@@ -163,7 +221,27 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
         self.payment_repo
             .create(&reversal)
             .await
-            .map_err(AppError::from)
+            .map_err(AppError::from)?;
+
+        // ── Cancel linked Recibo ──
+        if let Some(recibo_id) = original.recibo_id {
+            if let Some(recibo) = self
+                .recibo_repo
+                .find_by_id(recibo_id)
+                .await
+                .map_err(|e| AppError::Internal(format!("Recibo lookup failed: {e}")))?
+            {
+                let anulado = recibo
+                    .anular()
+                    .map_err(|e| AppError::BusinessRule(e.to_string()))?;
+                self.recibo_repo
+                    .update(&anulado)
+                    .await
+                    .map_err(|e| AppError::Internal(format!("Recibo update failed: {e}")))?;
+            }
+        }
+
+        Ok(reversal)
     }
 
     /// Returns the payment history for a unit, ordered by payment date descending.
@@ -206,10 +284,15 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
     // ------------------------------------------------------------------
 
     /// Creates and persists a Recibo B/C for the given payment.
-    async fn create_recibo(&self, payment: &Payment) -> Result<Recibo, AppError> {
+    async fn create_recibo(&self, payment: &Payment, consorcio_iva: IvaCondition) -> Result<Recibo, AppError> {
+        let recibo_type = match consorcio_iva {
+            IvaCondition::ResponsableInscripto => ReceiptType::ReciboB,
+            _ => ReceiptType::ReciboC,
+        };
+
         let numero = self
             .recibo_repo
-            .next_numero_comprobante(ReceiptType::ReciboB, self.punto_venta)
+            .next_numero_comprobante(recibo_type, self.punto_venta)
             .await
             .map_err(|e| AppError::Internal(format!("Failed to get next recibo number: {e}")))?;
 
@@ -219,7 +302,7 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
 
         let recibo = Recibo::new(
             payment.consorcio_id,
-            ReceiptType::ReciboB,
+            recibo_type,
             self.punto_venta,
             numero,
             chrono::Utc::now().date_naive(),
@@ -247,7 +330,10 @@ mod tests {
     use super::*;
     use crate::invoices::domain::InvoiceError;
     use crate::payments::domain::{PaymentFilters, PaymentStatus};
+    use crate::consorcio::domain::{ConsorcioError, Period, PeriodStatus, UnidadFuncional, UfCode};
+    use crate::shared::types::{Percentage, TaxId};
     use async_trait::async_trait;
+    use chrono::Utc;
 
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
@@ -387,17 +473,104 @@ mod tests {
         }
     }
 
+    struct MockPeriodRepo {
+        status: Mutex<PeriodStatus>,
+    }
+
+    impl MockPeriodRepo {
+        fn new() -> Self {
+            Self {
+                status: Mutex::new(PeriodStatus::Open),
+            }
+        }
+
+        fn with_status(status: PeriodStatus) -> Self {
+            Self {
+                status: Mutex::new(status),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl PeriodRepository for MockPeriodRepo {
+        async fn save(&self, _p: &Period) -> Result<(), AppError> { Ok(()) }
+        async fn find_by_id(&self, _id: EntityId) -> Result<Option<Period>, AppError> { Ok(None) }
+        async fn find_by_code(
+            &self,
+            _consorcio_id: EntityId,
+            code: &str,
+        ) -> Result<Option<Period>, AppError> {
+            let period = Period::new(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                YYYYMM::new(code.to_string()).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 2, 28).unwrap(),
+                Utc::now(),
+            )
+            .unwrap();
+            let mut p = period;
+            p.status = *self.status.lock().unwrap();
+            Ok(Some(p))
+        }
+        async fn find_open_period(&self, _consorcio_id: EntityId) -> Result<Option<Period>, AppError> { Ok(None) }
+        async fn find_by_consorcio(&self, _consorcio_id: EntityId) -> Result<Vec<Period>, AppError> { Ok(vec![]) }
+        async fn find_by_status(&self, _consorcio_id: EntityId, _status: PeriodStatus) -> Result<Vec<Period>, AppError> { Ok(vec![]) }
+        async fn delete(&self, _id: EntityId) -> Result<(), AppError> { Ok(()) }
+    }
+
+    struct MockUfRepo;
+
+    #[async_trait]
+    impl UnidadFuncionalRepository for MockUfRepo {
+        async fn save(&self, _uf: &UnidadFuncional) -> Result<(), AppError> { Ok(()) }
+        async fn save_bulk(&self, _ufs: &[UnidadFuncional]) -> Result<(), AppError> { Ok(()) }
+        async fn find_by_id(&self, id: EntityId) -> Result<Option<UnidadFuncional>, AppError> {
+            let uf = UnidadFuncional::new(
+                id,
+                test_consorcio_id(),
+                UfCode::new("UF-001".to_string()).unwrap(),
+                Percentage::new(dec!(100.00)).unwrap(),
+                None, None, None, None, vec![],
+            )
+            .unwrap();
+            Ok(Some(uf))
+        }
+        async fn find_by_consorcio(&self, _consorcio_id: EntityId) -> Result<Vec<UnidadFuncional>, AppError> { Ok(vec![]) }
+        async fn find_by_code(&self, _consorcio_id: EntityId, _code: &str) -> Result<Option<UnidadFuncional>, AppError> { Ok(None) }
+        async fn delete(&self, _id: EntityId) -> Result<(), AppError> { Ok(()) }
+        async fn has_liquidaciones(&self, _id: EntityId) -> Result<bool, AppError> { Ok(false) }
+        async fn sum_percentages(&self, _consorcio_id: EntityId) -> Result<Decimal, AppError> { Ok(Decimal::ZERO) }
+        async fn count_active(&self, _consorcio_id: EntityId) -> Result<usize, AppError> { Ok(0) }
+    }
+
+    fn test_consorcio_id() -> EntityId {
+        Uuid::parse_str("11111111-1111-1111-1111-111111111111").unwrap()
+    }
+
+    fn test_unit_id() -> EntityId {
+        Uuid::parse_str("22222222-2222-2222-2222-222222222222").unwrap()
+    }
+
     // ── Tests ────────────────────────────────────────────────────────────
 
     fn make_service() -> PaymentService<MockPaymentRepo, MockReciboRepo> {
-        PaymentService::new(MockPaymentRepo::new(), MockReciboRepo::new(), 1)
+        PaymentService::new(
+            MockPaymentRepo::new(),
+            MockReciboRepo::new(),
+            1,
+            Arc::new(MockPeriodRepo::new()),
+            Arc::new(MockUfRepo),
+        )
     }
 
     fn valid_params() -> CreatePaymentParams {
         CreatePaymentParams {
-            consorcio_id: make_id(),
-            unit_id: make_id(),
+            consorcio_id: test_consorcio_id(),
+            unit_id: test_unit_id(),
             period_code: make_yyyy_mm("202601"),
+            consorcio_iva: IvaCondition::ResponsableInscripto,
             payment_date: today(),
             amount: make_money(dec!(10000.00)),
             method: PaymentMethod::Transfer,
@@ -537,8 +710,8 @@ mod tests {
     #[tokio::test]
     async fn get_payment_history_returns_entries() {
         let svc = make_service();
-        let consorcio_id = make_id();
-        let unit_id = make_id();
+        let consorcio_id = test_consorcio_id();
+        let unit_id = test_unit_id();
 
         let params = CreatePaymentParams {
             consorcio_id,

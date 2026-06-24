@@ -243,6 +243,27 @@ impl fmt::Display for IvaCondition {
     }
 }
 
+impl IvaCondition {
+    pub fn from_code(code: &str) -> Result<Self, String> {
+        match code {
+            "RI" => Ok(IvaCondition::ResponsableInscripto),
+            "EXENTO" => Ok(IvaCondition::Exento),
+            "MONOTRIBUTISTA" => Ok(IvaCondition::Monotributista),
+            "CF" => Ok(IvaCondition::ConsumidorFinal),
+            other => Err(format!(
+                "Invalid iva_condition: {other}. Expected RI, EXENTO, MONOTRIBUTISTA, or CF"
+            )),
+        }
+    }
+
+    pub fn recibo_type(&self) -> &'static str {
+        match self {
+            IvaCondition::ResponsableInscripto => "B",
+            _ => "C",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum TaxId {
     CUIT(String),

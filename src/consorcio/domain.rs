@@ -272,6 +272,7 @@ pub struct Consorcio {
     pub cuit: CUIT,
     pub razon_social: RazonSocial,
     pub domicilio: Domicilio,
+    pub iva_condition: IvaCondition,
     pub admin_matricula: Option<Matricula>,
     pub fiscal_year_start: Month,
     pub late_interest_rate: Percentage,
@@ -288,6 +289,7 @@ impl Consorcio {
         cuit: CUIT,
         razon_social: RazonSocial,
         domicilio: Domicilio,
+        iva_condition: IvaCondition,
         admin_matricula: Option<Matricula>,
         fiscal_year_start: Month,
         late_interest_rate: Percentage,
@@ -304,6 +306,7 @@ impl Consorcio {
             cuit,
             razon_social,
             domicilio,
+            iva_condition,
             admin_matricula,
             fiscal_year_start,
             late_interest_rate,
@@ -973,6 +976,10 @@ mod tests {
         Domicilio::new("Av. Santa Fe 2840, CABA".to_string()).unwrap()
     }
 
+    fn valid_iva_condition() -> IvaCondition {
+        IvaCondition::ResponsableInscripto
+    }
+
     fn valid_matricula() -> Matricula {
         Matricula::new("MAT-001-12345".to_string()).unwrap()
     }
@@ -1149,6 +1156,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             Some(valid_matricula()),
             valid_month(),
             valid_percentage(),
@@ -1166,6 +1174,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),
@@ -1183,6 +1192,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),
@@ -1200,6 +1210,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),
@@ -1220,6 +1231,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),
@@ -1240,6 +1252,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),
@@ -1258,6 +1271,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),
@@ -1276,6 +1290,7 @@ mod tests {
             valid_cuit(),
             valid_razon_social(),
             valid_domicilio(),
+            valid_iva_condition(),
             None,
             valid_month(),
             valid_percentage(),

@@ -31,6 +31,8 @@ pub struct CreateEntryRequest {
     pub recibo_id: Option<EntityId>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub rent_from_ri: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -111,6 +113,7 @@ pub async fn create_entry(
             req.tags,
             auth.user_id,
             created_at,
+            req.rent_from_ri,
         )
         .await?;
 

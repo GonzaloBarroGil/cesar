@@ -486,6 +486,7 @@ impl Invoice {
         leyenda: Option<String>,
         qr_code: String,
         created_by: Uuid,
+        is_wholesale: bool,
     ) -> Result<Self, InvoiceError> {
         let id = Uuid::now_v7();
 
@@ -588,6 +589,11 @@ impl Invoice {
                     importe_total: importe_total_amount,
                 });
             }
+        }
+
+        // ── I2b: FacturaB mayorista requires receptor_cuit (RG 1415 AX II) ──
+        if is_wholesale && tipo_comprobante == InvoiceType::FacturaB && receptor_cuit.is_none() {
+            return Err(InvoiceError::FacturaBMayoristaRequiresReceptorCuit);
         }
 
         // ── Zero-out IVA breakdown for non-discriminating types ──
@@ -1543,7 +1549,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        );
+        false,);
         assert!(result.is_err());
     }
 
@@ -1573,7 +1579,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaARequiresReceptorRi));
     }
@@ -1610,7 +1616,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaA);
         assert_eq!(invoice.neto_gravado_21.amount, dec!(50000.00));
@@ -1645,7 +1651,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaB);
         assert!(invoice.receptor_cuit.is_none());
@@ -1676,7 +1682,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -1710,7 +1716,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -1741,7 +1747,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_some());
     }
@@ -1772,7 +1778,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         // Factura B: neto_gravado_21 and iva_21 should be zeroed
         assert_eq!(invoice.neto_gravado_21.amount, dec!(0.00));
@@ -1810,7 +1816,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaC);
         assert_eq!(invoice.importe_total.amount, dec!(4500.00));
@@ -1841,7 +1847,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -1871,7 +1877,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.neto_gravado_21.amount, dec!(0.00));
         assert_eq!(invoice.iva_21.amount, dec!(0.00));
@@ -1912,7 +1918,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.neto_gravado_21.amount, dec!(2000.00));
         assert_eq!(invoice.iva_21.amount, dec!(420.00));
@@ -1987,7 +1993,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.iva_21.amount, dec!(2100.00));
         assert_eq!(invoice.iva_105.amount, dec!(525.00));
@@ -2020,7 +2026,7 @@ mod tests {
             Some("OPERACIÓN SUJETA A RETENCIÓN".into()),
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.tipo_comprobante, InvoiceType::FacturaARet);
         assert_eq!(invoice.leyenda.as_deref(), Some("OPERACIÓN SUJETA A RETENCIÓN"));
@@ -2054,7 +2060,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let original_hash = invoice.hash.clone();
         let original_version = invoice.version;
@@ -2087,7 +2093,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let anulado = invoice.anular().unwrap();
         let err = anulado.anular().unwrap_err();
@@ -2119,7 +2125,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let err = invoice.tombstone().unwrap_err();
         assert!(matches!(err, InvoiceError::CannotTombstoneActiveInvoice));
@@ -2148,7 +2154,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let anulado = invoice.anular().unwrap();
         let tombstoned = anulado.tombstone().unwrap();
@@ -2181,7 +2187,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let nc = NotaCredito::new(
             base_invoice,
@@ -2217,7 +2223,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         for invalid in &[
             AdjustmentReason::AdditionalCharge,
@@ -2260,7 +2266,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let err = NotaCredito::new(
             base_invoice,
@@ -2297,7 +2303,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let nd = NotaDebito::new(
             base_invoice,
@@ -2332,7 +2338,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         for invalid in &[
             AdjustmentReason::Return,
@@ -2375,7 +2381,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let nd = NotaDebito::new(
             base_invoice,
@@ -2560,7 +2566,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert!(!invoice.hash.is_empty());
         assert_eq!(invoice.version, 1);
@@ -2589,7 +2595,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let original_hash = invoice.hash.clone();
         let anulado = invoice.anular().unwrap();
@@ -2622,7 +2628,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::CaeAlreadyExpired { .. }));
     }
@@ -2650,7 +2656,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.cae_vencimiento, NaiveDate::from_ymd_opt(2025, 6, 20).unwrap());
     }
@@ -2751,7 +2757,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         // neto_21=10000, iva_21=2100, neto_105=5000, iva_105=525, neto_exento=1000, IIBB=300
         // = 10000 + 2100 + 5000 + 525 + 1000 + 300 = 18925.00
@@ -2787,7 +2793,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert_eq!(invoice.adicionales_rg.get("17").unwrap(), "2025-06-01");
         assert_eq!(invoice.adicionales_rg.get("18.1").unwrap(), "UF 3, Piso 2, Depto A, Torre Norte");
@@ -2818,7 +2824,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_none());
     }
@@ -2846,7 +2852,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -2874,7 +2880,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap_err();
         assert!(matches!(err, InvoiceError::FacturaBCRequiresReceptorCuit { .. }));
     }
@@ -2903,7 +2909,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_some());
     }
@@ -2931,7 +2937,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         assert!(invoice.receptor_cuit.is_none());
     }
@@ -2961,7 +2967,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let nc = NotaCredito::new(base_invoice, InvoiceType::FacturaA, 4, 1, AdjustmentReason::Return).unwrap();
         let anulado = nc.anular().unwrap();
@@ -2991,7 +2997,7 @@ mod tests {
             None,
             "QR".into(),
             Uuid::now_v7(),
-        )
+        false,)
         .unwrap();
         let nd = NotaDebito::new(base_invoice, InvoiceType::FacturaA, 4, 1, AdjustmentReason::AdditionalCharge).unwrap();
         let anulado = nd.anular().unwrap();
