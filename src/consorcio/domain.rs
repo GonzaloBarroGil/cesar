@@ -334,6 +334,17 @@ impl Consorcio {
         self.updated_at = now;
         Ok(())
     }
+
+    pub fn fiscal_year_for(&self, year: i32) -> (chrono::NaiveDate, chrono::NaiveDate) {
+        let m = self.fiscal_year_start.value() as u32;
+        let start = chrono::NaiveDate::from_ymd_opt(year, m, 1)
+            .unwrap_or_else(|| chrono::NaiveDate::from_ymd_opt(year, 1, 1).unwrap());
+        let end_year = if m == 1 { year } else { year + 1 };
+        let end_month = if m == 1 { 12 } else { m - 1 };
+        let end = chrono::NaiveDate::from_ymd_opt(end_year, end_month, 28)
+            .unwrap_or_else(|| chrono::NaiveDate::from_ymd_opt(end_year, 12, 31).unwrap());
+        (start, end)
+    }
 }
 
 /// UnidadFuncional per CCC Art. 2056(f)(g).

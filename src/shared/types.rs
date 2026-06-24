@@ -89,6 +89,19 @@ impl Money {
         }
     }
 
+    pub fn ars_exact(amount: Decimal) -> Result<Self, String> {
+        let normalized = amount.round_dp(2);
+        if normalized != amount {
+            return Err(format!(
+                "Money amount must have at most 2 decimal places, got {amount}"
+            ));
+        }
+        Ok(Self {
+            amount: normalized,
+            currency: "ARS".to_string(),
+        })
+    }
+
     pub fn zero() -> Self {
         Self::ars(Decimal::ZERO)
     }

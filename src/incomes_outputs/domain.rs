@@ -46,6 +46,8 @@ pub enum FlowSubType {
     IncomeOnDemandService,
     #[serde(rename = "INCOME_INSURANCE")]
     IncomeInsurance,
+    #[serde(rename = "INCOME_EXTRAORDINARY_CONTRIBUTION")]
+    IncomeExtraordinaryContribution,
     #[serde(rename = "INCOME_OTHER")]
     IncomeOther,
 
@@ -68,6 +70,7 @@ impl FlowSubType {
             FlowSubType::IncomeRent
             | FlowSubType::IncomeOnDemandService
             | FlowSubType::IncomeInsurance
+            | FlowSubType::IncomeExtraordinaryContribution
             | FlowSubType::IncomeOther => FlowDirection::Income,
             FlowSubType::OutputSalaryTemp
             | FlowSubType::OutputInvestmentTemp

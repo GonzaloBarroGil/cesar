@@ -41,10 +41,11 @@ FlowDirection enum:
 ```
 FlowSubType enum:
   // Phase 1 — permanent incomes
-  INCOME_RENT                   — alquiler de espacios comunes / SUM
-  INCOME_ON_DEMAND_SERVICE      — lavandería, dispensers, posters
-  INCOME_INSURANCE              — reintegros de seguro
-  INCOME_OTHER                  — any other income
+  INCOME_RENT                         — alquiler de espacios comunes / SUM
+  INCOME_ON_DEMAND_SERVICE            — lavandería, dispensers, posters
+  INCOME_INSURANCE                    — reintegros de seguro
+  INCOME_EXTRAORDINARY_CONTRIBUTION   — contribuciones extraordinarias (CCC Art. 2048)
+  INCOME_OTHER                        — any other income
   
   // Phase 1 — temporary outputs (to be migrated to Phase 2 modules)
   OUTPUT_SALARY_TEMP            — sueldos (→ salary module Phase 2)
