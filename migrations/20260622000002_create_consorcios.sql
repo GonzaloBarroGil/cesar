@@ -1,5 +1,5 @@
 CREATE TABLE consorcios (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v7(),
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     cuit VARCHAR(11) NOT NULL UNIQUE,
     razon_social VARCHAR(200) NOT NULL,
     domicilio VARCHAR(300) NOT NULL,

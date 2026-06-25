@@ -137,24 +137,24 @@ fn parse_liquidacion_status(raw: &str) -> Result<LiquidacionStatus, AppError> {
     }
 }
 
-fn liquidacion_svc(state: &AppState) -> &crate::debt::service::LiquidacionService {
-    &state.liquidacion_service
+fn liquidacion_svc(state: &AppState) -> Result<&crate::debt::service::LiquidacionService, AppError> {
+    state.liquidacion_service.as_deref().ok_or_else(|| AppError::Internal("Debt module not yet configured".into()))
 }
 
-fn certificado_svc(state: &AppState) -> &crate::debt::service::CertificadoDeudaService {
-    &state.certificado_service
+fn certificado_svc(state: &AppState) -> Result<&crate::debt::service::CertificadoDeudaService, AppError> {
+    state.certificado_service.as_deref().ok_or_else(|| AppError::Internal("Debt module not yet configured".into()))
 }
 
 fn liquidacion_repo(
     state: &AppState,
-) -> &(dyn crate::debt::domain::LiquidacionRepository + 'static) {
-    &*state.liquidacion_repo
+) -> Result<&(dyn crate::debt::domain::LiquidacionRepository + 'static), AppError> {
+    state.liquidacion_repo.as_deref().ok_or_else(|| AppError::Internal("Debt module not yet configured".into()))
 }
 
 fn certificado_repo(
     state: &AppState,
-) -> &(dyn crate::debt::domain::CertificadoDeudaRepository + 'static) {
-    &*state.certificado_repo
+) -> Result<&(dyn crate::debt::domain::CertificadoDeudaRepository + 'static), AppError> {
+    state.certificado_repo.as_deref().ok_or_else(|| AppError::Internal("Debt module not yet configured".into()))
 }
 
 // ─── Handlers ────────────────────────────────────────────────────────────────
@@ -173,7 +173,7 @@ pub async fn generate_liquidacion(
     let consorcio_id = require_consorcio(&_auth)?;
     let period_code = parse_period_code(&body.period_code)?;
 
-    let svc = liquidacion_svc(&state);
+    let svc = liquidacion_svc(&state)?;
     let liquidacion = svc
         .generate_liquidacion(consorcio_id, &period_code, body.unit_id)
         .await?;
@@ -196,7 +196,7 @@ pub async fn generate_liquidacion_batch(
     let consorcio_id = require_consorcio(&_auth)?;
     let period_code = parse_period_code(&body.period_code)?;
 
-    let svc = liquidacion_svc(&state);
+    let svc = liquidacion_svc(&state)?;
     let liquidaciones = svc
         .generate_for_all_units(consorcio_id, &period_code)
         .await?;
@@ -216,7 +216,7 @@ pub async fn get_liquidacion(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<GetLiquidacionResponse>, AppError> {
-    let repo = liquidacion_repo(&state);
+    let repo = liquidacion_repo(&state)?;
     let liquidacion = repo
         .find_by_id(id)
         .await?
@@ -252,7 +252,7 @@ pub async fn list_liquidaciones(
         .map(parse_liquidacion_status)
         .transpose()?;
 
-    let repo = liquidacion_repo(&state);
+    let repo = liquidacion_repo(&state)?;
     let liquidaciones = repo
         .find_by_consorcio(consorcio_id, period_code.as_ref(), query.unit_id, status)
         .await?;
@@ -276,7 +276,7 @@ pub async fn issue_liquidacion(
 ) -> Result<Json<IssueLiquidacionResponse>, AppError> {
     require_admin(&_auth)?;
 
-    let repo = liquidacion_repo(&state);
+    let repo = liquidacion_repo(&state)?;
     let mut liquidacion = repo
         .find_by_id(id)
         .await?
@@ -321,7 +321,7 @@ pub async fn generate_certificado(
     require_admin(&_auth)?;
     let consorcio_id = require_consorcio(&_auth)?;
 
-    let svc = certificado_svc(&state);
+    let svc = certificado_svc(&state)?;
     let certificado = svc
         .generate_certificado(
             consorcio_id,
@@ -343,7 +343,7 @@ pub async fn get_certificado(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<GetCertificadoResponse>, AppError> {
-    let repo = certificado_repo(&state);
+    let repo = certificado_repo(&state)?;
     let certificado = repo
         .find_by_id(id)
         .await?
@@ -363,7 +363,7 @@ pub async fn list_certificados(
 ) -> Result<Json<ListCertificadosResponse>, AppError> {
     let consorcio_id = require_consorcio(&_auth)?;
 
-    let repo = certificado_repo(&state);
+    let repo = certificado_repo(&state)?;
     let certificados = repo
         .find_by_unit(consorcio_id, query.unit_id)
         .await?;
@@ -388,7 +388,7 @@ pub async fn sign_certificado(
 ) -> Result<Json<SignCertificadoResponse>, AppError> {
     require_admin(&_auth)?;
 
-    let repo = certificado_repo(&state);
+    let repo = certificado_repo(&state)?;
     let mut certificado = repo
         .find_by_id(id)
         .await?

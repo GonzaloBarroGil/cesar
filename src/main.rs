@@ -20,12 +20,11 @@ async fn main() {
 
     tracing::info!("Starting CESAR v{}", env!("CARGO_PKG_VERSION"));
 
-    // FIXME: Wire real services and repositories
     let state = AppState::new(
-        todo!("Wire real LiquidacionService"),
-        todo!("Wire real CertificadoDeudaService"),
-        todo!("Wire real LiquidacionRepository"),
-        todo!("Wire real CertificadoDeudaRepository"),
+        None, // LiquidacionService — pending T4.7
+        None, // CertificadoDeudaService — pending T4.9
+        None, // LiquidacionRepository — pending T4.12
+        None, // CertificadoDeudaRepository — pending T4.12
     )
     .await
     .expect("Failed to initialize app state");

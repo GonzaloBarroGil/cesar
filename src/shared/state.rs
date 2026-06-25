@@ -29,10 +29,10 @@ pub struct AppState {
     pub nats: Client,
 
     // ── Debt module ────────────────────────────────────────────────
-    pub liquidacion_service: Arc<LiquidacionService>,
-    pub certificado_service: Arc<CertificadoDeudaService>,
-    pub liquidacion_repo: Arc<dyn LiquidacionRepository>,
-    pub certificado_repo: Arc<dyn CertificadoDeudaRepository>,
+    pub liquidacion_service: Option<Arc<LiquidacionService>>,
+    pub certificado_service: Option<Arc<CertificadoDeudaService>>,
+    pub liquidacion_repo: Option<Arc<dyn LiquidacionRepository>>,
+    pub certificado_repo: Option<Arc<dyn CertificadoDeudaRepository>>,
 
     // ── Expenses module ────────────────────────────────────────────
     pub expense_repo: Option<Arc<dyn ExpenseRepository>>,
@@ -56,10 +56,10 @@ pub struct AppState {
 impl AppState {
     #[allow(clippy::too_many_arguments)]
     pub async fn new(
-        liquidacion_service: Arc<LiquidacionService>,
-        certificado_service: Arc<CertificadoDeudaService>,
-        liquidacion_repo: Arc<dyn LiquidacionRepository>,
-        certificado_repo: Arc<dyn CertificadoDeudaRepository>,
+        liquidacion_service: Option<Arc<LiquidacionService>>,
+        certificado_service: Option<Arc<CertificadoDeudaService>>,
+        liquidacion_repo: Option<Arc<dyn LiquidacionRepository>>,
+        certificado_repo: Option<Arc<dyn CertificadoDeudaRepository>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let db_url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgres://cesar:cesar_dev@localhost:5432/cesar".into());

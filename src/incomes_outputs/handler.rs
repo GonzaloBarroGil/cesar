@@ -251,15 +251,15 @@ pub fn router() -> Router<AppState> {
             post(create_entry).get(list_entries),
         )
         .route(
-            "/api/v1/incomes-outputs/:entry_id",
+            "/api/v1/incomes-outputs/{entry_id}",
             put(update_entry).get(get_entry),
         )
         .route(
-            "/api/v1/incomes-outputs/:entry_id/cancel",
+            "/api/v1/incomes-outputs/{entry_id}/cancel",
             put(cancel_entry),
         )
         .route(
-            "/api/v1/incomes-outputs/summary/:period_code",
+            "/api/v1/incomes-outputs/summary/{period_code}",
             get(get_financial_summary),
         )
         .route(
