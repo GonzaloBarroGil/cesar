@@ -18,6 +18,7 @@
 | **Target Users** | Administrators of one or multiple consorcios |
 | **Deployment** | Multi-tenant SaaS or self-hosted single-tenant |
 | **License** | AGPLv3 (service) + MIT (shared libraries/schemas) |
+| **Ecosystem** | `../cesar-orchestration/CONSTITUTION.md` — ecosystem-level governance |
 
 ---
 
@@ -97,6 +98,12 @@ Each bounded context is independently testable, documentable, and assignable to 
 ### ADR-005: BDD with Gherkin + Integration Tests
 - **Decision**: `.feature` files co-located with domain modules. Step definitions use the actual API (subcutaneous testing, no browser).
 - **Rationale**: CCC legal requirements are behavioral: "Given a unit with percentage X, when period Y expenses are calculated, then the unit's debt should be Z."
+
+### ADR-006: Ecosystem Governance Layer
+
+- **Decision**: Acknowledge the CESAR ecosystem governance layer (`../cesar-orchestration/CONSTITUTION.md`) as the authority for cross-project sequencing, contract coordination, and cross-project quality gates. This constitution retains authority for all internal architecture, technology choices, and project-internal quality gates.
+- **Rationale**: The ecosystem orchestrator coordinates work across cesar and cesar-web. Cross-project dependencies (API contract changes, backend readiness before frontend integration) require a neutral higher authority. This ADR documents the authority split: ecosystem for coordination, project for implementation.
+- **Date**: 2026-07-13
 
 ---
 
@@ -252,6 +259,30 @@ Defined in `.opencode/agents/`. Each owns a specific responsibility in the SDD p
 | **rust-developer** | Implementation in Rust/Axum | SPEC + domain + API | `src/<module>/*.rs` |
 | **test-engineer** | Unit, integration, BDD, property tests | SPEC + BDD + code | Tests alongside source |
 | **legal-compliance-checker** | Validates artifacts against Argentine law | Any artifact + research | Compliance report |
+
+---
+
+## 10. Ecosystem Governance
+
+This project is part of the CESAR ecosystem, governed by `../cesar-orchestration/CONSTITUTION.md`.
+
+### Authority
+
+This constitution governs **how** cesar is built. The ecosystem constitution governs **what** gets built and **when** relative to cesar-web.
+
+On matters of:
+- **Sequencing** (which module/feature is worked on next): ecosystem constitution is authority
+- **Contract changes** (modifications to `api/openapi.yaml`): ecosystem constitution is authority
+- **Cross-project quality gates**: ecosystem constitution is authority
+- **Internal architecture** (Rust patterns, crate structure, testing, tooling): this constitution is authority
+
+### Ecosystem Artifacts
+
+The orchestrator agent (defined in `../cesar-orchestration/.opencode/agents/orchestrator.md`) coordinates work across cesar and cesar-web. Project subagents (§9) receive delegated tasks from the orchestrator.
+
+### Amendment Cascade
+
+When the ecosystem constitution is amended, this constitution may require corresponding updates. Such amendments follow the normal amendment process via ADRs.
 
 ---
 
