@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     routing::{get, post, put},
@@ -60,6 +60,12 @@ fn period_svc(
 }
 
 // ─── Request / Response DTOs ───────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct ListConsorciosQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateConsorcioRequest {
@@ -195,6 +201,18 @@ fn parse_iva_condition(raw: &str) -> Result<IvaCondition, AppError> {
 }
 
 // ─── Handlers ──────────────────────────────────────────────────────────────
+
+/// GET /api/v1/consorcios — List all consorcios.
+#[instrument(skip(state, _user))]
+pub async fn list_consorcios(
+    State(state): State<AppState>,
+    _user: AuthenticatedUser,
+    Query(params): Query<ListConsorciosQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let svc = consorcio_svc(&state)?;
+    let consorcios = svc.list_all(params.limit, params.offset).await?;
+    Ok(Json(consorcios))
+}
 
 /// POST /api/v1/consorcios — Create a new consorcio (ADMIN only).
 #[instrument(skip(state, _user))]
@@ -412,7 +430,7 @@ pub async fn archive_period(
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/consorcios", post(create_consorcio))
+        .route("/api/v1/consorcios", post(create_consorcio).get(list_consorcios))
         .route(
             "/api/v1/consorcios/{id}",
             get(get_consorcio).put(update_consorcio),

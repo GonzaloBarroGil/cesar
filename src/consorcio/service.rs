@@ -120,6 +120,17 @@ impl ConsorcioService {
         Ok(consorcio)
     }
 
+    #[instrument(skip(self))]
+    pub async fn list_all(
+        &self,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<Consorcio>, AppError> {
+        let limit = limit.unwrap_or(100);
+        let offset = offset.unwrap_or(0);
+        self.consorcio_repo.find_all(limit, offset).await
+    }
+
     #[instrument(skip(self, ufs))]
     pub async fn configure_ufs(
         &self,

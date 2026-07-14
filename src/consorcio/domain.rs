@@ -1207,6 +1207,7 @@ pub trait ConsorcioRepository: Send + Sync {
     async fn find_by_cuit(&self, cuit: &CUIT) -> Result<Option<Consorcio>, AppError>;
     async fn delete(&self, id: EntityId) -> Result<(), AppError>;
     async fn has_liquidaciones(&self, id: EntityId) -> Result<bool, AppError>;
+    async fn find_all(&self, limit: i64, offset: i64) -> Result<Vec<Consorcio>, AppError>;
 }
 
 #[async_trait]

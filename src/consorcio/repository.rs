@@ -340,6 +340,22 @@ impl ConsorcioRepository for PgConsorcioRepository {
         .await?;
         Ok(row.get::<bool, _>(0))
     }
+
+    async fn find_all(&self, limit: i64, offset: i64) -> Result<Vec<Consorcio>, AppError> {
+        let rows = sqlx::query_as::<_, ConsorcioRow>(
+            r#"SELECT id, cuit, razon_social, domicilio, admin_matricula,
+                       fiscal_year_start, late_interest_rate, round_off_limit, status,
+                       created_at, updated_at
+               FROM consorcios
+               ORDER BY razon_social
+               LIMIT $1 OFFSET $2"#,
+        )
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(row_to_consorcio).collect())
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
