@@ -8,6 +8,7 @@ use cesar::consorcio;
 use cesar::expenses;
 use cesar::incomes_outputs;
 use cesar::invoices;
+use cesar::payments;
 use cesar::shared::{
     auth_handlers, health, middleware, telemetry,
     state::AppState,
@@ -43,6 +44,7 @@ async fn main() {
     let expenses_routes = expenses::handler::router();
     let invoices_routes = invoices::handler::router();
     let incomes_routes = incomes_outputs::handler::router();
+    let payments_routes = payments::handler::router();
 
     let debt_routes = cesar::debt::router()
         .route_layer(axum_middleware::from_fn(middleware::auth_middleware));
@@ -54,6 +56,7 @@ async fn main() {
         .merge(expenses_routes)
         .merge(invoices_routes)
         .merge(incomes_routes)
+        .merge(payments_routes)
         .nest("/api/v1/debt", debt_routes)
         .layer(axum_middleware::from_fn_with_state(
             state.clone(),
