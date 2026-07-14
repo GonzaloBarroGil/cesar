@@ -20,14 +20,9 @@ async fn main() {
 
     tracing::info!("Starting CESAR v{}", env!("CARGO_PKG_VERSION"));
 
-    let state = AppState::new(
-        None, // LiquidacionService — pending T4.7
-        None, // CertificadoDeudaService — pending T4.9
-        None, // LiquidacionRepository — pending T4.12
-        None, // CertificadoDeudaRepository — pending T4.12
-    )
-    .await
-    .expect("Failed to initialize app state");
+    let state = AppState::new()
+        .await
+        .expect("Failed to initialize app state");
 
     sqlx::migrate!()
         .run(&state.db)
