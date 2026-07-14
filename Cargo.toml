@@ -5,6 +5,7 @@ edition = "2021"
 description = "Consorcio Expense & Service Administration Runtime"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/cesar-consorcio/cesar"
+default-run = "cesar"
 
 [dependencies]
 # Web framework
