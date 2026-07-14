@@ -3,7 +3,7 @@ use crate::consorcio::domain::{
 };
 use crate::invoices::domain::{PuntoVenta, Recibo, ReciboRepository, ReceiptType};
 use crate::payments::domain::{
-    Payment, PaymentError, PaymentHistoryEntry, PaymentMethod,
+    Payment, PaymentError, PaymentFilters, PaymentHistoryEntry, PaymentMethod,
     PaymentRepository, UnitBalance,
 };
 use crate::shared::error::AppError;
@@ -66,18 +66,18 @@ pub struct CreatePaymentParams {
 ///
 /// Coordinates payment creation, reversal, balance queries, and automatic
 /// Recibo B/C generation via `ReciboRepository`.
-pub struct PaymentService<P: PaymentRepository, R: ReciboRepository> {
-    payment_repo: P,
-    recibo_repo: R,
+pub struct PaymentService {
+    payment_repo: Arc<dyn PaymentRepository>,
+    recibo_repo: Arc<dyn ReciboRepository>,
     punto_venta: u16,
     period_repo: Arc<dyn PeriodRepository>,
     uf_repo: Arc<dyn UnidadFuncionalRepository>,
 }
 
-impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
+impl PaymentService {
     pub fn new(
-        payment_repo: P,
-        recibo_repo: R,
+        payment_repo: Arc<dyn PaymentRepository>,
+        recibo_repo: Arc<dyn ReciboRepository>,
         punto_venta: u16,
         period_repo: Arc<dyn PeriodRepository>,
         uf_repo: Arc<dyn UnidadFuncionalRepository>,
@@ -283,6 +283,28 @@ impl<P: PaymentRepository, R: ReciboRepository> PaymentService<P, R> {
     ) -> Result<UnitBalance, AppError> {
         self.payment_repo
             .get_unit_balance(consorcio_id, unit_id)
+            .await
+            .map_err(AppError::from)
+    }
+
+    /// Retrieves a payment by id.
+    #[tracing::instrument(skip(self), fields(payment_id = %id))]
+    pub async fn get_payment(&self, id: EntityId) -> Result<Payment, AppError> {
+        self.payment_repo
+            .get(id)
+            .await
+            .map_err(AppError::from)
+    }
+
+    /// Lists payments for a consorcio with optional filters.
+    #[tracing::instrument(skip(self), fields(consorcio_id = %consorcio_id))]
+    pub async fn list_payments(
+        &self,
+        consorcio_id: EntityId,
+        filters: PaymentFilters,
+    ) -> Result<Vec<Payment>, AppError> {
+        self.payment_repo
+            .list(consorcio_id, filters)
             .await
             .map_err(AppError::from)
     }
@@ -563,10 +585,10 @@ mod tests {
 
     // ── Tests ────────────────────────────────────────────────────────────
 
-    fn make_service() -> PaymentService<MockPaymentRepo, MockReciboRepo> {
+    fn make_service() -> PaymentService {
         PaymentService::new(
-            MockPaymentRepo::new(),
-            MockReciboRepo::new(),
+            Arc::new(MockPaymentRepo::new()),
+            Arc::new(MockReciboRepo::new()),
             1,
             Arc::new(MockPeriodRepo::new()),
             Arc::new(MockUfRepo),

@@ -35,6 +35,7 @@ use crate::invoices::domain::{InvoiceRepository, ReciboRepository};
 use crate::invoices::repository::{PgInvoiceRepository, PgReciboRepository};
 use crate::invoices::service::{InvoiceService, NotaService, ReciboService};
 use crate::payments::repository::PgPaymentRepository;
+use crate::payments::domain::PaymentRepository;
 use crate::payments::service::PaymentService;
 
 /// Groups consorcio sub-domain services for injection into handlers.
@@ -73,7 +74,7 @@ pub struct AppState {
         Option<Arc<IncomeOutputService<PgIncomeOutputRepository>>>,
 
     // ── Payments module ────────────────────────────────────────────
-    pub payment_service: Option<Arc<PaymentService<PgPaymentRepository, PgReciboRepository>>>,
+    pub payment_service: Option<Arc<PaymentService>>,
 
     // ── Consorcio module ───────────────────────────────────────────
     pub consorcio: Option<Arc<ConsorcioModule>>,
@@ -131,9 +132,10 @@ impl AppState {
         let certificado_repo = Arc::new(PgCertificadoDeudaRepository::new(db.clone()))
             as Arc<dyn CertificadoDeudaRepository>;
 
-        // Payments (owned by service — by value, not Arc)
-        let payment_repo = PgPaymentRepository::new(db.clone());
-        let payments_recibo_repo = PgReciboRepository::new(db.clone());
+        // Payments
+        let payment_repo = Arc::new(PgPaymentRepository::new(db.clone()))
+            as Arc<dyn PaymentRepository>;
+        // recibo_repo from invoices is shared with PaymentService
 
         // Incomes/Outputs (kept concrete for the generic service)
         let income_output_repo = Arc::new(PgIncomeOutputRepository::new(db.clone()));
@@ -178,7 +180,7 @@ impl AppState {
         // Payments
         let payment_service = Arc::new(PaymentService::new(
             payment_repo,
-            payments_recibo_repo,
+            recibo_repo.clone(), // shared with ReciboService
             1, // punto_venta: default 1
             period_repo.clone(),
             uf_repo.clone(),
