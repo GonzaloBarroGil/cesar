@@ -28,6 +28,10 @@ tags:
   description: Payment registration, reversal, and balance tracking
 - name: IncomesOutputs
   description: Cash-flow module for income and output entries
+- name: Auth
+  description: Authentication endpoints for JWT login and user info retrieval
+- name: Health
+  description: Health check endpoint for service and dependency status
 paths:
   /consorcios:
     post:
@@ -43,7 +47,7 @@ paths:
         '
       operationId: createConsorcio
       parameters:
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -95,6 +99,63 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server or database error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      tags:
+      - Consorcio
+      summary: List all consorcios
+      description: Returns all consorcios with optional pagination.
+      operationId: listConsorcios
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 100
+        description: Maximum records to return.
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        description: Records to skip (pagination).
+      responses:
+        '200':
+          description: List of consorcios.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConsorcioResponse'
+        '400':
+          description: Malformed query parameters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
           content:
             application/json:
               schema:
@@ -155,7 +216,7 @@ paths:
         description: Consorcio UUID.
         schema:
           $ref: '#/components/schemas/UUID'
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -228,7 +289,7 @@ paths:
         description: Consorcio UUID.
         schema:
           $ref: '#/components/schemas/UUID'
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -313,7 +374,7 @@ paths:
         description: Consorcio UUID.
         schema:
           $ref: '#/components/schemas/UUID'
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -490,7 +551,7 @@ paths:
         description: Consorcio UUID.
         schema:
           $ref: '#/components/schemas/UUID'
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -578,7 +639,7 @@ paths:
         description: Period UUID.
         schema:
           $ref: '#/components/schemas/UUID'
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
           description: Period closed.
@@ -656,7 +717,7 @@ paths:
         description: Period UUID.
         schema:
           $ref: '#/components/schemas/UUID'
-      - $ref: '#/components/headers/IdempotencyKey'
+      - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
           description: Period archived.
@@ -2773,6 +2834,92 @@ paths:
           $ref: '#/components/responses/422'
         '500':
           $ref: '#/components/responses/500'
+  /health:
+    get:
+      tags:
+      - Health
+      summary: Health check
+      description: Returns the health status of the service and its dependencies.
+      operationId: healthCheck
+      security: []
+      responses:
+        '200':
+          description: All dependencies healthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: One or more dependencies unhealthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Login
+      description: Authenticates a user and returns a JWT token.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authentication successful.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Invalid credentials.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/me:
+    get:
+      tags:
+      - Auth
+      summary: Get current user
+      description: Returns the authenticated user's information from the JWT token.
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: User information retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          description: Missing or invalid authentication.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -5777,3 +5924,170 @@ components:
         closing_balance:
           $ref: '#/components/schemas/Money'
           description: opening_balance + net_flow (cross-period only).
+    LoginRequest:
+      type: object
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: Username for authentication.
+          example: admin
+        password:
+          type: string
+          minLength: 1
+          format: password
+          description: Password (not logged).
+    LoginResponse:
+      type: object
+      required:
+      - token
+      - user
+      properties:
+        token:
+          type: string
+          description: JWT Bearer token.
+        user:
+          $ref: '#/components/schemas/UserInfo'
+    UserInfo:
+      type: object
+      required:
+      - id
+      - username
+      - role
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        username:
+          type: string
+          description: Authenticated username.
+        role:
+          type: string
+          description: User role (ADMIN or ACCOUNTANT).
+    MeResponse:
+      type: object
+      required:
+      - user
+      properties:
+        user:
+          $ref: '#/components/schemas/UserInfo'
+    HealthResponse:
+      type: object
+      required:
+      - status
+      - dependencies
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - degraded
+          description: Overall health status.
+        dependencies:
+          $ref: '#/components/schemas/HealthDependencies'
+    HealthDependencies:
+      type: object
+      required:
+      - postgres
+      - redis
+      - nats
+      properties:
+        postgres:
+          type: string
+          enum:
+          - ok
+          - unhealthy
+          description: PostgreSQL connection status.
+        redis:
+          type: string
+          enum:
+          - ok
+          - unhealthy
+          description: Redis connection status.
+        nats:
+          type: string
+          enum:
+          - ok
+          - unhealthy
+          description: NATS connection status.
+  responses:
+    "400":
+      description: Bad Request - Invalid input parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    "401":
+      description: Unauthorized - Missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    "403":
+      description: Forbidden - Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    "404":
+      description: Not Found - Resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    "409":
+      description: Conflict - Duplicate or state conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    "422":
+      description: Unprocessable Entity - Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    "500":
+      description: Internal Server Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadRequest:
+      description: Bad Request - Invalid input parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized - Missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Forbidden - Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found - Resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Conflict - Duplicate or state conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BusinessRuleViolation:
+      description: Unprocessable Entity - Business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
