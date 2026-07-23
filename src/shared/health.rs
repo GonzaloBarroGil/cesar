@@ -22,21 +22,26 @@ pub async fn health(state: State<AppState>) -> (StatusCode, Json<HealthResponse>
         Err(_) => "unhealthy",
     };
 
-    let redis = match redis::cmd("PING")
-        .query_async::<String>(&mut state.redis.clone())
-        .await
-    {
-        Ok(_) => "ok",
-        Err(_) => "unhealthy",
+    let redis = match &state.redis {
+        Some(cm) => match redis::cmd("PING").query_async::<String>(&mut cm.clone()).await {
+            Ok(_) => "ok",
+            Err(_) => "unhealthy",
+        },
+        None => "not configured",
     };
 
-    let nats = if state.nats.connection_state() == async_nats::connection::State::Connected {
-        "ok"
-    } else {
-        "unhealthy"
+    let nats = match &state.nats {
+        Some(client) if client.connection_state() == async_nats::connection::State::Connected => {
+            "ok"
+        }
+        Some(_) => "unhealthy",
+        None => "not configured",
     };
 
-    let all_healthy = postgres == "ok" && redis == "ok" && nats == "ok";
+    let db_healthy = postgres == "ok";
+    let redis_healthy = redis == "ok" || redis == "not configured";
+    let nats_healthy = nats == "ok" || nats == "not configured";
+    let all_healthy = db_healthy && redis_healthy && nats_healthy;
     let status_code = if all_healthy {
         StatusCode::OK
     } else {

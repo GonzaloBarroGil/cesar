@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: cesar-api
+    runtime: docker
+    plan: free
+    dockerfilePath: Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cesar-db
+          property: connectionString
+    autoDeploy: true
+
+databases:
+  - name: cesar-db
+    plan: free
+    postgresMajorVersion: 16

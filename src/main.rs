@@ -1,5 +1,5 @@
 use axum::{middleware as axum_middleware, Router, routing::{get, post}};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use tower_http::request_id::{MakeRequestUuid, SetRequestIdLayer};
@@ -67,8 +67,12 @@ async fn main() {
         .layer(CorsLayer::permissive())
         .with_state(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
-    tracing::info!("Listening on {addr}");
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(3000);
+    let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
+    tracing::info!("Listening on {addr} (PORT={port})");
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();

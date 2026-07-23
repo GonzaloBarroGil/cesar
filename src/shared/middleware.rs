@@ -27,7 +27,10 @@ pub async fn idempotency_middleware(
 
     let redis_key = format!("idempotency:{key}");
 
-    let mut redis = state.redis.clone();
+    let mut redis = match &state.redis {
+        Some(redis) => redis.clone(),
+        None => return next.run(request).await,
+    };
     let cached: Option<String> = redis.get(&redis_key).await.ok().flatten();
 
     if let Some(cached_body) = cached {

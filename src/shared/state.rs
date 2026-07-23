@@ -49,8 +49,8 @@ pub struct ConsorcioModule {
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
-    pub redis: ConnectionManager,
-    pub nats: Client,
+    pub redis: Option<ConnectionManager>,
+    pub nats: Option<Client>,
 
     // ── Debt module ────────────────────────────────────────────────
     pub liquidacion_service: Option<Arc<LiquidacionService>>,
@@ -87,13 +87,45 @@ impl AppState {
             .unwrap_or_else(|_| "postgres://cesar:cesar_dev@localhost:5432/cesar".into());
         let db = sqlx::PgPool::connect(&db_url).await?;
 
-        let redis_url = std::env::var("REDIS_URL")
-            .unwrap_or_else(|_| "redis://localhost:6379".into());
-        let redis = redis::aio::ConnectionManager::new(redis::Client::open(redis_url)?).await?;
+        let redis_url = std::env::var("REDIS_URL").ok();
+        let redis = match redis_url {
+            Some(url) => match redis::aio::ConnectionManager::new(
+                redis::Client::open(url.clone())?,
+            )
+            .await
+            {
+                Ok(cm) => {
+                    tracing::info!("Connected to Redis at {url}");
+                    Some(cm)
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to connect to Redis at {url}: {e}. Running without Redis.");
+                    None
+                }
+            },
+            None => {
+                tracing::info!("REDIS_URL not set, running without Redis");
+                None
+            }
+        };
 
-        let nats_url = std::env::var("NATS_URL")
-            .unwrap_or_else(|_| "nats://localhost:4222".into());
-        let nats = async_nats::connect(nats_url).await?;
+        let nats_url = std::env::var("NATS_URL").ok();
+        let nats = match nats_url {
+            Some(url) => match async_nats::connect(&url).await {
+                Ok(client) => {
+                    tracing::info!("Connected to NATS at {url}");
+                    Some(client)
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to connect to NATS at {url}: {e}. Running without NATS.");
+                    None
+                }
+            },
+            None => {
+                tracing::info!("NATS_URL not set, running without NATS");
+                None
+            }
+        };
 
         // ── Layer 1: All PG repos ───────────────────────────────────
         // Consorcio
