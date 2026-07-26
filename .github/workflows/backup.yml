@@ -16,14 +16,26 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-16
 
       - name: Dump database
-        run: |
-          pg_dump "$PROD_DATABASE_URL" | gzip > cesar_backup_$(date +%Y%m%d_%H%M%S).sql.gz
         env:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          pg_dump "$PROD_DATABASE_URL" | gzip > cesar_backup_$(date +%Y%m%d_%H%M%S).sql.gz
 
-      - name: Upload backup artifact
+      - name: Upload to R2
+        if: ${{ env.R2_ACCESS_KEY_ID != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          pip install --quiet awscli
+          aws s3 cp ./*.sql.gz "s3://${R2_BUCKET_NAME}/" --endpoint-url "${R2_ENDPOINT_URL}" --no-progress
+
+      - name: Upload backup artifact (fallback)
         uses: actions/upload-artifact@v4
         with:
           name: cesar-backup-${{ github.run_id }}
           path: "*.sql.gz"
-          retention-days: 30
+          retention-days: 7

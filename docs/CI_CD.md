@@ -303,23 +303,26 @@ healthcheck:
 
 ### Render Production Backups (GitHub Actions)
 
-A scheduled GitHub Actions workflow backs up the Render production database daily at 2 AM UTC.
+A scheduled GitHub Actions workflow backs up the Render production database daily at 2 AM UTC. Backups are uploaded to Cloudflare R2 (primary) with GitHub Actions artifacts (fallback, 7-day retention).
 
-**Setup — one-time configuration:**
+**One-time setup:**
 
-1. Get the external database URL from Render:
-   - Go to Render dashboard → cesar-db → Connections
-   - Copy the **External Database URL**
+| Secret | Source |
+|--------|--------|
+| `PROD_DATABASE_URL` | Render dashboard → cesar-db → Connections → External Database URL |
+| `R2_ENDPOINT_URL` | Cloudflare dashboard → R2 → `https://<account_id>.r2.cloudflarestorage.com` |
+| `R2_ACCESS_KEY_ID` | Cloudflare dashboard → R2 → Manage API tokens |
+| `R2_SECRET_ACCESS_KEY` | Cloudflare dashboard → R2 → Manage API tokens |
+| `R2_BUCKET_NAME` | Name of your R2 bucket (create one first) |
 
-2. Add it as a GitHub Actions secret:
-   - Go to GitHub repo → Settings → Secrets and variables → Actions
-   - New repository secret:
-     - Name: `PROD_DATABASE_URL`
-     - Value: the external URL from step 1
+Add all five as **GitHub Actions secrets** in repo Settings → Secrets and variables → Actions.
 
-3. **Enable external connections on Render** (if not already enabled):
-   - In the cesar-db settings, ensure external connections are allowed
-   - Free plan databases support this
+**Prerequisites:**
+- Enable external connections on the Render database (cesar-db settings)
+- Create an R2 bucket (free tier: 10 GB, no egress fees)
+- Create an R2 API token with Object Read & Write permissions
+
+**R2 lifecycle policy (recommended):** set a bucket lifecycle rule to delete objects older than 90 days.
 
 **Manual trigger:**
 ```bash
@@ -328,9 +331,7 @@ gh workflow run backup.yml
 
 Or use the GitHub Actions UI: Actions → Database Backup → Run workflow.
 
-**Automatic schedule:** daily at 2 AM UTC (defined in `.github/workflows/backup.yml`).
-
-**Retention:** backups are stored as GitHub Actions artifacts for 30 days.
+**Automatic schedule:** daily at 2 AM UTC.
 
 ### Local Backups
 
