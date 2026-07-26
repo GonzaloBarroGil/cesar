@@ -296,4 +296,51 @@ healthcheck:
   interval: 10s
   timeout: 3s
   retries: 3
+
+---
+
+## 10. Database Backups
+
+### Render Production Backups (GitHub Actions)
+
+A scheduled GitHub Actions workflow backs up the Render production database daily at 2 AM UTC.
+
+**Setup — one-time configuration:**
+
+1. Get the external database URL from Render:
+   - Go to Render dashboard → cesar-db → Connections
+   - Copy the **External Database URL**
+
+2. Add it as a GitHub Actions secret:
+   - Go to GitHub repo → Settings → Secrets and variables → Actions
+   - New repository secret:
+     - Name: `PROD_DATABASE_URL`
+     - Value: the external URL from step 1
+
+3. **Enable external connections on Render** (if not already enabled):
+   - In the cesar-db settings, ensure external connections are allowed
+   - Free plan databases support this
+
+**Manual trigger:**
+```bash
+gh workflow run backup.yml
+```
+
+Or use the GitHub Actions UI: Actions → Database Backup → Run workflow.
+
+**Automatic schedule:** daily at 2 AM UTC (defined in `.github/workflows/backup.yml`).
+
+**Retention:** backups are stored as GitHub Actions artifacts for 30 days.
+
+### Local Backups
+
+See `scripts/backup.sh` and `scripts/restore.sh` for local database backup and restore.
+
+```bash
+cd ~/Repos/cesar
+./scripts/backup.sh                          # dump + compress to ~/backups/cesar/
+./scripts/restore.sh ~/backups/cesar/cesar_backup_20260725_120000.sql.gz  # restore
+```
+
+Backups are stored in `~/backups/cesar/` with a rolling retention of 7 days.
 ```
