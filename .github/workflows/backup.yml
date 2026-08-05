@@ -9,6 +9,8 @@ jobs:
   backup:
     name: Backup Production DB
     runs-on: ubuntu-latest
+    env:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
     steps:
       - name: Install PostgreSQL client
         run: |
@@ -22,7 +24,7 @@ jobs:
           pg_dump "$PROD_DATABASE_URL" | gzip > cesar_backup_$(date +%Y%m%d_%H%M%S).sql.gz
 
       - name: Upload to R2
-        if: ${{ secrets.R2_ACCESS_KEY_ID != '' }}
+        if: ${{ env.R2_ACCESS_KEY_ID != '' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
