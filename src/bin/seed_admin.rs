@@ -4,6 +4,7 @@ use sqlx::PgPool;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    eprintln!("notice: seed_admin is deprecated. Use 'manage_users create' instead.");
     dotenvy::dotenv().ok();
 
     let db_url = std::env::var("DATABASE_URL")
