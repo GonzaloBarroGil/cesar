@@ -51,7 +51,7 @@ enum Command {
         )]
         consorcio_id: Option<Option<uuid::Uuid>>,
 
-        #[arg(short, long, default_value_t = false)]
+        #[arg(short = 'p', long, default_value_t = false)]
         reset_password: bool,
     },
 }
