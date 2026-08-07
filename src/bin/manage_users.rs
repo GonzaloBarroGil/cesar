@@ -43,16 +43,17 @@ enum Command {
         #[arg(short, long, value_parser = parse_role)]
         role: Option<String>,
 
-        #[arg(
-            short,
-            long,
-            value_parser = parse_consorcio_id_optional,
-            default_value = ""
-        )]
+        #[arg(short = 'c', long, value_parser = parse_consorcio_id_optional)]
         consorcio_id: Option<Option<uuid::Uuid>>,
 
         #[arg(short = 'p', long, default_value_t = false)]
         reset_password: bool,
+
+        #[arg(short = 'w', long)]
+        password: Option<String>,
+
+        #[arg(short = 'W', long)]
+        password_confirm: Option<String>,
     },
 }
 
@@ -113,6 +114,8 @@ async fn run(cli: Cli) -> Result<(), String> {
             role,
             consorcio_id,
             reset_password,
+            password,
+            password_confirm,
         } => {
             manage_users::cmd_update(
                 &pool,
@@ -120,8 +123,8 @@ async fn run(cli: Cli) -> Result<(), String> {
                 role,
                 consorcio_id,
                 reset_password,
-                None,
-                None,
+                password.as_deref(),
+                password_confirm.as_deref(),
             )
             .await?;
         }

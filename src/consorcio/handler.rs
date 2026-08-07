@@ -72,11 +72,26 @@ pub struct CreateConsorcioRequest {
     pub cuit: String,
     pub razon_social: String,
     pub domicilio: String,
-    pub iva_condition: String,
+    pub iva_condition: Option<String>,
     pub admin_matricula: Option<String>,
+    #[serde(default = "default_fiscal_year_start")]
     pub fiscal_year_start: u8,
+    #[serde(default = "default_late_interest_rate")]
     pub late_interest_rate: Decimal,
+    #[serde(default = "default_round_off_limit")]
     pub round_off_limit: Decimal,
+}
+
+fn default_fiscal_year_start() -> u8 {
+    1
+}
+
+fn default_late_interest_rate() -> Decimal {
+    Decimal::ZERO
+}
+
+fn default_round_off_limit() -> Decimal {
+    Decimal::new(50, 2)
 }
 
 #[derive(Debug, Deserialize)]

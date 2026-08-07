@@ -31,7 +31,7 @@ impl ConsorcioService {
         cuit: String,
         razon_social: String,
         domicilio: String,
-        iva_condition: String,
+        iva_condition: Option<String>,
         admin_matricula: Option<String>,
         fiscal_year_start: u8,
         late_interest_rate: Decimal,
@@ -40,6 +40,8 @@ impl ConsorcioService {
         let cuit = CUIT::new(cuit)?;
         let razon_social = RazonSocial::new(razon_social)?;
         let domicilio = Domicilio::new(domicilio)?;
+        let iva_condition = iva_condition
+            .unwrap_or_else(|| "RI".into());
         let iva_condition = IvaCondition::from_code(&iva_condition)
             .map_err(|msg| AppError::Validation(msg))?;
         let admin_matricula = admin_matricula
