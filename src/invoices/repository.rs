@@ -3,13 +3,13 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, QueryBuilder, Row};
 use uuid::Uuid;
 
 use crate::invoices::domain::{
     AdjustmentReason, CAE, Invoice, InvoiceError, InvoiceLine, InvoiceRepository,
-    InvoiceStatus, InvoiceType, IvaRate, NotaCredito, NotaDebito, PuntoVenta, Recibo,
-    ReciboRepository, ReciboStatus, ReceiptType, TaxLine,
+    InvoiceStatus, InvoiceType, IvaRate, ListInvoicesQuery, NotaCredito, NotaDebito,
+    PuntoVenta, Recibo, ReciboRepository, ReciboStatus, ReceiptType, TaxLine,
 };
 use crate::shared::types::{CUIT, IvaCondition, Money};
 
@@ -944,6 +944,51 @@ impl InvoiceRepository for PgInvoiceRepository {
         .map_err(|e| InvoiceError::Database(e.to_string()))?;
 
         Ok(nd.clone())
+    }
+
+    async fn list(&self, query: &ListInvoicesQuery) -> Result<Vec<Invoice>, InvoiceError> {
+        let mut builder = QueryBuilder::new(
+            "SELECT DISTINCT ON (id) id, version, consorcio_id, tipo_comprobante, punto_venta, \
+             numero_comprobante, cae, cae_vencimiento, fecha_emision, fecha_vencimiento, \
+             emisor_cuit, emisor_razon_social, emisor_domicilio, emisor_condicion_iva, \
+             emisor_iibb, emisor_inicio_actividades, receptor_cuit, receptor_razon_social, \
+             receptor_domicilio, receptor_condicion_iva, neto_gravado_21_cents, iva_21_cents, \
+             neto_gravado_105_cents, iva_105_cents, neto_gravado_27_cents, iva_27_cents, \
+             neto_exento_cents, neto_no_gravado_cents, otros_impuestos, importe_total_cents, \
+             iva_contenido_cents, qr_code, adicionales_rg, leyenda, status, hash, created_at, \
+             created_by, tombstone \
+             FROM invoices WHERE 1=1",
+        );
+
+        if let Some(consorcio_id) = query.consorcio_id {
+            builder.push(" AND consorcio_id = ");
+            builder.push_bind(consorcio_id);
+        }
+
+        if let Some(tipo) = query.tipo {
+            builder.push(" AND tipo_comprobante = ");
+            builder.push_bind(invoice_type_to_db(tipo));
+        }
+
+        if let Some(status) = query.status {
+            builder.push(" AND status = ");
+            builder.push_bind(invoice_status_to_db(status));
+        }
+
+        builder.push(" ORDER BY id, version DESC");
+
+        let rows = builder
+            .build_query_as::<InvoiceRow>()
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| InvoiceError::Database(e.to_string()))?;
+
+        let mut invoices = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let lines = self.fetch_invoice_lines(row.id).await?;
+            invoices.push(row_to_invoice(row, lines));
+        }
+        Ok(invoices)
     }
 }
 

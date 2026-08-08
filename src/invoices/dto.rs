@@ -1,4 +1,4 @@
-use crate::invoices::domain::{AdjustmentReason, ReceiptType};
+use crate::invoices::domain::{AdjustmentReason, InvoiceStatus, InvoiceType, ReceiptType};
 use crate::shared::types::{IvaCondition, Money};
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -171,6 +171,15 @@ pub struct CreateReciboRequest {
     pub medio_pago: String,
     pub factura_asociada_id: Option<Uuid>,
     pub liquidacion_ref: Option<Uuid>,
+}
+
+// ─── List invoices query ────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListInvoicesQuery {
+    pub consorcio_id: Option<Uuid>,
+    pub tipo: Option<InvoiceType>,
+    pub status: Option<InvoiceStatus>,
 }
 
 // ─── Response wrapper types ─────────────────────────────────────────────────

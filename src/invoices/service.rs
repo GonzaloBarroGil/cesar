@@ -269,6 +269,16 @@ impl InvoiceService {
         Ok(invoice)
     }
 
+    /// Lists invoices with optional filters.
+    #[tracing::instrument(skip(self))]
+    pub async fn list(
+        &self,
+        query: &crate::invoices::domain::ListInvoicesQuery,
+    ) -> Result<Vec<Invoice>, AppError> {
+        let invoices = self.repo.list(query).await?;
+        Ok(invoices)
+    }
+
     /// Checks that the given CAE is not already in use.
     async fn check_cae_unique(&self, cae: &CAE) -> Result<(), AppError> {
         if let Some(existing) = self.repo.find_by_cae(cae).await? {
@@ -651,8 +661,8 @@ mod tests {
     use super::*;
     use crate::invoices::domain::{
         AdjustmentReason, CAE, Invoice, InvoiceError, InvoiceLine, InvoiceRepository,
-        InvoiceStatus, InvoiceType, IvaRate, NotaCredito, NotaDebito, Recibo,
-        ReciboRepository, ReciboStatus, ReceiptType,
+        InvoiceStatus, InvoiceType, IvaRate, ListInvoicesQuery, NotaCredito, NotaDebito,
+        Recibo, ReciboRepository, ReciboStatus, ReceiptType,
     };
     use crate::shared::types::{CUIT, Money};
     use async_trait::async_trait;
@@ -837,6 +847,20 @@ mod tests {
             } else {
                 Err(InvoiceError::InvoiceNotFound(nd.invoice.id))
             }
+        }
+
+        async fn list(&self, query: &ListInvoicesQuery) -> Result<Vec<Invoice>, InvoiceError> {
+            let guard = self.invoices.lock().unwrap();
+            let invoices: Vec<Invoice> = guard
+                .iter()
+                .filter(|i| {
+                    query.consorcio_id.map_or(true, |cid| i.consorcio_id == cid)
+                        && query.tipo.map_or(true, |t| i.tipo_comprobante == t)
+                        && query.status.map_or(true, |s| i.status == s)
+                })
+                .cloned()
+                .collect();
+            Ok(invoices)
         }
     }
 

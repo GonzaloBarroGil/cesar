@@ -1432,6 +1432,16 @@ impl From<InvoiceError> for crate::shared::error::AppError {
     }
 }
 
+// ─── List Query ──────────────────────────────────────────────────────────────
+
+/// Query parameters for listing invoices.
+#[derive(Debug, Clone, Default)]
+pub struct ListInvoicesQuery {
+    pub consorcio_id: Option<Uuid>,
+    pub tipo: Option<InvoiceType>,
+    pub status: Option<InvoiceStatus>,
+}
+
 // ─── Repository Traits ──────────────────────────────────────────────────────
 
 /// Repository for Invoice, NotaCredito, and NotaDebito persistence.
@@ -1505,6 +1515,9 @@ pub trait InvoiceRepository: Send + Sync {
         &self,
         nd: &NotaDebito,
     ) -> Result<NotaDebito, InvoiceError>;
+
+    /// List invoices with optional filters. Returns latest version of each.
+    async fn list(&self, query: &ListInvoicesQuery) -> Result<Vec<Invoice>, InvoiceError>;
 }
 
 /// Repository for Recibo persistence.

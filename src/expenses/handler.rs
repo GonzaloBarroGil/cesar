@@ -637,26 +637,25 @@ pub async fn tombstone_provider(
 // Router initializer
 // ────────────────────────────────────────────────────────────
 
-/// Creates the expenses sub-router. Mount it at /api/v1/expenses.
 pub fn router() -> axum::Router<AppState> {
     axum::Router::new()
         // Expenses
-        .route("/", axum::routing::post(create_expense))
-        .route("/", axum::routing::get(list_expenses))
-        .route("/{id}/versions", axum::routing::get(get_expense_versions))
-        .route("/{id}/tombstone", axum::routing::put(tombstone_expense))
-        .route("/{id}/approve", axum::routing::put(approve_expense))
-        .route("/{id}/reject", axum::routing::put(reject_expense))
+        .route("/api/v1/expenses", axum::routing::post(create_expense))
+        .route("/api/v1/expenses", axum::routing::get(list_expenses))
+        .route("/api/v1/expenses/{id}/versions", axum::routing::get(get_expense_versions))
+        .route("/api/v1/expenses/{id}/tombstone", axum::routing::put(tombstone_expense))
+        .route("/api/v1/expenses/{id}/approve", axum::routing::put(approve_expense))
+        .route("/api/v1/expenses/{id}/reject", axum::routing::put(reject_expense))
         // Concepts
-        .route("/concepts", axum::routing::post(create_concept))
-        .route("/concepts", axum::routing::get(list_concepts))
-        .route("/concepts/{group}", axum::routing::get(list_concepts_by_group))
+        .route("/api/v1/expenses/concepts", axum::routing::post(create_concept))
+        .route("/api/v1/expenses/concepts", axum::routing::get(list_concepts))
+        .route("/api/v1/expenses/concepts/{group}", axum::routing::get(list_concepts_by_group))
         // Categories
-        .route("/categories", axum::routing::post(create_category))
-        .route("/categories", axum::routing::get(list_categories))
+        .route("/api/v1/expenses/categories", axum::routing::post(create_category))
+        .route("/api/v1/expenses/categories", axum::routing::get(list_categories))
         // Providers
-        .route("/providers", axum::routing::post(register_provider))
-        .route("/providers", axum::routing::get(list_providers))
-        .route("/providers/{id}", axum::routing::put(update_provider))
-        .route("/providers/{id}/tombstone", axum::routing::put(tombstone_provider))
+        .route("/api/v1/expenses/providers", axum::routing::post(register_provider))
+        .route("/api/v1/expenses/providers", axum::routing::get(list_providers))
+        .route("/api/v1/expenses/providers/{id}", axum::routing::put(update_provider))
+        .route("/api/v1/expenses/providers/{id}/tombstone", axum::routing::put(tombstone_provider))
 }

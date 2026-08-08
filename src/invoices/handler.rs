@@ -1,10 +1,11 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::{get, post, put},
     Json, Router,
 };
 use uuid::Uuid;
 
+use crate::invoices::domain::ListInvoicesQuery;
 use crate::invoices::dto::{
     CreateFacturaARequest, CreateFacturaBRequest, CreateFacturaCRequest,
     CreateNotaCreditoRequest, CreateNotaDebitoRequest, CreateReciboRequest,
@@ -225,6 +226,27 @@ pub async fn get_invoice_by_cae(
     Ok(Json(InvoiceResponse { data: invoice }))
 }
 
+/// GET /api/v1/invoices
+#[tracing::instrument(skip(state))]
+pub async fn list_invoices(
+    State(state): State<AppState>,
+    _user: AuthenticatedUser,
+    Query(q): Query<crate::invoices::dto::ListInvoicesQuery>,
+) -> Result<Json<Vec<InvoiceResponse>>, AppError> {
+    let domain_query = ListInvoicesQuery {
+        consorcio_id: q.consorcio_id,
+        tipo: q.tipo,
+        status: q.status,
+    };
+
+    let invoices = invoice_service(&state)?.list(&domain_query).await?;
+    let responses: Vec<InvoiceResponse> = invoices
+        .into_iter()
+        .map(|i| InvoiceResponse { data: i })
+        .collect();
+    Ok(Json(responses))
+}
+
 /// PUT /api/v1/invoices/:id/anular
 #[tracing::instrument(skip(state, user))]
 pub async fn anular_invoice(
@@ -423,6 +445,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/invoices/factura-b", post(create_factura_b))
         .route("/api/v1/invoices/factura-c", post(create_factura_c))
         // Invoice retrieval
+        .route("/api/v1/invoices", get(list_invoices))
         .route("/api/v1/invoices/cae/{cae}", get(get_invoice_by_cae))
         .route("/api/v1/invoices/{id}/anular", put(anular_invoice))
         // Nota de Crédito

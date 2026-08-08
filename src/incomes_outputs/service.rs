@@ -420,6 +420,7 @@ mod tests {
         async fn update(&self, invoice: &crate::invoices::domain::Invoice) -> Result<crate::invoices::domain::Invoice, crate::invoices::domain::InvoiceError> { Ok(invoice.clone()) }
         async fn update_nota_credito(&self, nc: &crate::invoices::domain::NotaCredito) -> Result<crate::invoices::domain::NotaCredito, crate::invoices::domain::InvoiceError> { Ok(nc.clone()) }
         async fn update_nota_debito(&self, nd: &crate::invoices::domain::NotaDebito) -> Result<crate::invoices::domain::NotaDebito, crate::invoices::domain::InvoiceError> { Ok(nd.clone()) }
+        async fn list(&self, _query: &crate::invoices::domain::ListInvoicesQuery) -> Result<Vec<crate::invoices::domain::Invoice>, crate::invoices::domain::InvoiceError> { Ok(vec![]) }
     }
 
     // ── Mock period repo ──────────────────────────────────────────────────────
